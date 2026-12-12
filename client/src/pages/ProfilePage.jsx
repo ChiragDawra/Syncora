@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import useAuth from '../hooks/useAuth';
 import useUpload from '../hooks/useUpload';
@@ -7,6 +8,9 @@ import Avatar from '../components/common/Avatar';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
 import ProgressBar from '../components/common/ProgressBar';
+import ConfirmDialog from '../components/common/ConfirmDialog';
+import useFetch from '../hooks/useFetch';
+import { getDemoConfig, resetDemo } from '../api/system';
 import { fieldErrors } from '../utils/format';
 
 const PASSWORD_RULE = /^(?=.*[A-Za-z])(?=.*\d).{8,64}$/;
@@ -17,6 +21,46 @@ function Card({ title, children }) {
       <h2 className="mb-4 text-sm font-semibold text-slate-900">{title}</h2>
       {children}
     </section>
+  );
+}
+
+// Demo mode only, platform admins only: wipe the database and load the seed data again
+function DemoResetCard() {
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+  const { data: demo } = useFetch((cfg) => getDemoConfig(cfg), []);
+  const [confirming, setConfirming] = useState(false);
+  if (!demo?.enabled) return null;
+
+  const onReset = async () => {
+    const id = toast.loading('Resetting demo data…');
+    try {
+      await resetDemo();
+      toast.success('Demo data reset. Log in again.', { id });
+      logout(); // the seed creates fresh accounts, so the old token no longer matches a user
+      navigate('/login', { replace: true });
+    } catch (err) {
+      toast.error(err.message, { id });
+    }
+  };
+
+  return (
+    <Card title="Demo mode">
+      <p className="text-sm text-slate-600">Put every team, board, task and account back to the seeded demo state. Anything created since is deleted.</p>
+      <div className="mt-4 flex justify-end">
+        <Button variant="danger" icon="refresh" onClick={() => setConfirming(true)}>
+          Reset demo data
+        </Button>
+      </div>
+      <ConfirmDialog
+        open={confirming}
+        title="Reset all demo data?"
+        message="Everyone is logged out and the database goes back to the seed data."
+        confirmLabel="Reset"
+        onConfirm={onReset}
+        onClose={() => setConfirming(false)}
+      />
+    </Card>
   );
 }
 
@@ -143,6 +187,7 @@ export default function ProfilePage() {
           </div>
         </form>
       </Card>
+      {user.role === 'admin' && <DemoResetCard />}
     </div>
   );
 }

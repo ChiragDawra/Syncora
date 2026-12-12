@@ -6,6 +6,8 @@ import AuthShell from '../components/auth/AuthShell';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
 import { fieldErrors } from '../utils/format';
+import useFetch from '../hooks/useFetch';
+import { getDemoConfig } from '../api/system';
 
 const EMAIL_RE = /^\S+@\S+\.\S+$/;
 
@@ -19,6 +21,8 @@ export default function LoginPage() {
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [demoAs, setDemoAs] = useState('');
+  const { data: demo } = useFetch((cfg) => getDemoConfig(cfg), []);
 
   const onChange = (e) => setForm((f) => ({ ...f, [e.target.name]: e.target.value }));
 
@@ -44,6 +48,21 @@ export default function LoginPage() {
       setFormError(err.status === 401 ? 'Email or password is incorrect' : err.message);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  // demo mode: one click logs in as a seeded account (each shows a different role)
+  const loginAs = async (account) => {
+    setFormError('');
+    setDemoAs(account.key);
+    try {
+      await login(account.email, demo.password);
+      toast.success(`Logged in as ${account.name} (${account.label})`);
+      navigate('/teams', { replace: true });
+    } catch (err) {
+      setFormError(err.status === 401 ? 'Demo accounts are missing. Run npm run seed on the server.' : err.message);
+    } finally {
+      setDemoAs('');
     }
   };
 
@@ -73,7 +92,25 @@ export default function LoginPage() {
           Log in
         </Button>
       </form>
-      <p className="mt-4 text-center text-xs text-slate-500">Demo: owner@syncora.dev / Password123</p>
+      {demo?.enabled ? (
+        <div className="mt-6 border-t border-line pt-5">
+          <p className="mb-3 text-center text-xs font-medium text-slate-500">Try the demo: log in as</p>
+          <div className="grid grid-cols-2 gap-2">
+            {demo.accounts.map((a) => (
+              <Button key={a.key} variant="secondary" size="sm" loading={demoAs === a.key} disabled={Boolean(demoAs)} onClick={() => loginAs(a)} title={a.note}>
+                {a.label}
+              </Button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <p className="mt-4 text-center text-xs text-slate-500">Demo: owner@syncora.dev / Password123</p>
+      )}
+      <p className="mt-3 text-center text-xs text-slate-400">
+        <Link to="/status" className="hover:text-indigo-600 hover:underline">
+          System status
+        </Link>
+      </p>
     </AuthShell>
   );
 }

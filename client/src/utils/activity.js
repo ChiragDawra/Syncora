@@ -42,6 +42,14 @@ export function describeActivity(a) {
   }
 }
 
+// live event types that are also saved as activity entries (others are live-only, like presence)
+export const LOGGED_EVENTS = new Set([
+  'team.created', 'team.updated', 'member.added', 'member.removed', 'member.role_changed',
+  'board.created', 'board.updated', 'board.deleted',
+  'task.created', 'task.updated', 'task.moved', 'task.deleted',
+  'comment.added', 'attachment.added', 'attachment.removed',
+]);
+
 // icon names for components/common/Icon
 export const ACTIVITY_ICONS = {
   team: 'users',

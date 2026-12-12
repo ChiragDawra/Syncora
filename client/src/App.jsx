@@ -16,11 +16,13 @@ import TaskDrawer from './components/tasks/TaskDrawer';
 import MyTasksPage from './pages/MyTasksPage';
 import ProfilePage from './pages/ProfilePage';
 import NotFoundPage from './pages/NotFoundPage';
+import StatusPage from './pages/StatusPage';
 
 export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
+      <Route path="/status" element={<StatusPage />} /> {/* public, works logged out */}
       <Route path="/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
 
       {/* nested layout route: everything inside needs a login and shares the navbar */}

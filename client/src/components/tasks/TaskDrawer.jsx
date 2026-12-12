@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import useAuth from '../../hooks/useAuth';
 import useTeam from '../../hooks/useTeam';
 import useFetch from '../../hooks/useFetch';
+import { useLiveEvents } from '../../hooks/useRealtime';
 import { deleteTask, getTask, moveTask, updateTask } from '../../api/tasks';
 import { deleteAttachment } from '../../api/attachments';
 import { canDeleteTask } from '../../utils/permissions';
@@ -41,6 +42,29 @@ export default function TaskDrawer() {
   }, [task]);
 
   const close = () => navigate(`/boards/${boardId}${search}`);
+
+  // Live: a teammate's change to this task reloads it, unless you have unsaved edits open
+  const [commentsKey, setCommentsKey] = useState(0);
+  useLiveEvents((event) => {
+    if (event.type === 'resync') {
+      setCommentsKey((k) => k + 1);
+      return;
+    }
+    if (event.task !== taskId || event.actor?._id === user._id) return;
+    const who = event.actor?.name || 'Someone';
+    if (event.type === 'task.deleted') {
+      toast.error(`${who} deleted this task`);
+      close();
+      return;
+    }
+    if (event.type.startsWith('comment.')) setCommentsKey((k) => k + 1);
+    const dirty = task && form && JSON.stringify(form) !== JSON.stringify(taskToForm(task));
+    if (dirty && (event.type === 'task.updated' || event.type === 'task.moved')) {
+      toast(`${who} also changed this task. Save or close to see their version.`, { id: `stale-${taskId}` });
+      return;
+    }
+    if (event.type.startsWith('task.') || event.type.startsWith('attachment.')) refetch({ silent: true });
+  });
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]') && close();
@@ -165,7 +189,7 @@ export default function TaskDrawer() {
           />
         </section>
 
-        <CommentList taskId={task._id} onChange={onTaskChanged} />
+        <CommentList taskId={task._id} onChange={onTaskChanged} liveKey={commentsKey} />
 
         {canDeleteTask(myRole, user._id, task) && (
           <div className="border-t border-slate-200 pt-4">

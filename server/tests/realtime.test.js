@@ -5,10 +5,15 @@ const app = require('../src/app');
 let server;
 const streams = [];
 beforeAll((done) => {
-  server = app.listen(0, done);
+  server = app.listen(0, () => done());
 });
-afterEach(() => streams.splice(0).forEach((s) => s.close()));
-afterAll((done) => server.close(done));
+afterEach(() => {
+  streams.splice(0).forEach((s) => s.close());
+});
+afterAll((done) => {
+  server.closeAllConnections();
+  server.close(() => done());
+});
 
 async function streamFor(token) {
   const t = await api().post('/api/realtime/ticket').set(auth(token));

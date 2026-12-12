@@ -1,5 +1,6 @@
 import useTeam from '../hooks/useTeam';
 import useFetch from '../hooks/useFetch';
+import useLiveRefetch from '../hooks/useLiveRefetch';
 import { getDashboard } from '../api/teams';
 import StatTile from '../components/dashboard/StatTile';
 import WorkloadTable from '../components/dashboard/WorkloadTable';
@@ -22,6 +23,8 @@ function Panel({ title, children, className = '' }) {
 export default function TeamDashboardPage() {
   const { team } = useTeam();
   const { data, loading, error, refetch } = useFetch((cfg) => getDashboard(team._id, cfg), [team._id]);
+  // numbers update live when anyone in the team changes a task
+  useLiveRefetch((e) => e.team === team._id && e.type.startsWith('task.'), () => refetch({ silent: true }), { delay: 1200, includeMine: true });
 
   if (loading) {
     return (
