@@ -15,7 +15,8 @@
     "lint": "eslint src tests scripts api",
     "format": "prettier --write .",
     "seed": "node scripts/seed.js",
-    "dev:memory": "node scripts/dev-memory.js"
+    "dev:memory": "node scripts/dev-memory.js",
+    "demo:teammate": "node scripts/demo-teammate.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

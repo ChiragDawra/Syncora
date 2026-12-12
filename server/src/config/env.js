@@ -26,6 +26,13 @@ module.exports = Object.freeze({
   logLevel: process.env.LOG_LEVEL || 'info',
   redisUrl: process.env.REDIS_URL || '',
   authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX) || 10,
+  // Live updates: end each SSE stream after this many seconds (0 = never). Vercel cuts
+  // functions at 300 s, so it defaults to 280 there; the browser reconnects on its own.
+  streamMaxSeconds: Number(process.env.STREAM_MAX_SECONDS) || (process.env.VERCEL ? 280 : 0),
+  // Demo mode: one-click demo logins on the login page and a "reset demo data" button.
+  // Reset wipes the database, so never turn this on for real data.
+  demoMode: process.env.DEMO_MODE === 'true',
+  gitSha: process.env.GIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || '',
   isProd: process.env.NODE_ENV === 'production',
   isTest: process.env.NODE_ENV === 'test',
 });

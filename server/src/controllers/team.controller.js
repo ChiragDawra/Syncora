@@ -17,7 +17,7 @@ exports.update = asyncHandler(async (req, res) => {
   ok(res, { team: await teamService.update(req.team, req.user._id, { name, description }) });
 });
 
-exports.remove = asyncHandler(async (req, res) => ok(res, await teamService.remove(req.team)));
+exports.remove = asyncHandler(async (req, res) => ok(res, await teamService.remove(req.team, req.user._id)));
 
 exports.addMember = asyncHandler(async (req, res) => {
   const { email, role } = req.body;

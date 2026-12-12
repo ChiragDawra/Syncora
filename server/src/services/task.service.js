@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { Task, Comment } = require('../models');
 const AppError = require('../utils/AppError');
 const activity = require('./activity.service');
+const notifications = require('./notification.service');
 const { teamIdsFor } = require('./team.service');
 const cache = require('../utils/cache');
 const { removeFiles } = require('../utils/files');
@@ -65,6 +66,9 @@ async function create(board, team, user, body) {
   await task.populate([ASSIGNEE, { path: 'createdBy', select: 'name avatarUrl' }]);
 
   await activity.log({ team: task.team, board: board._id, task: task._id, actor: user._id, action: 'task.created', meta: { title: task.title } });
+  if (task.assignee) {
+    await notifications.notify({ recipients: [task.assignee._id], type: 'task.assigned', team: task.team, board: task.board, task: task._id, actor: user._id, title: task.title });
+  }
   await invalidate(task);
   return toDto(task, 0);
 }
@@ -120,6 +124,9 @@ async function update(task, team, user, changes) {
 
   if (changed.length) {
     await activity.log({ team: task.team, board: task.board, task: task._id, actor: user._id, action: 'task.updated', meta: { title: task.title, fields: changed } });
+    if (changed.includes('assignee') && task.assignee) {
+      await notifications.notify({ recipients: [task.assignee], type: 'task.assigned', team: task.team, board: task.board, task: task._id, actor: user._id, title: task.title });
+    }
     await invalidate(task);
   }
   return getOne(task);
@@ -159,6 +166,12 @@ async function move(task, user, { status, position }) {
 
   if (from !== status) {
     await activity.log({ team: task.team, board: task.board, task: task._id, actor: user._id, action: 'task.moved', meta: { title: task.title, from, to: status } });
+    if (status === 'done') {
+      // the person who created the task hears when someone else finishes it
+      await notifications.notify({ recipients: [task.createdBy], type: 'task.completed', team: task.team, board: task.board, task: task._id, actor: user._id, title: task.title });
+    }
+  } else if (oldPos !== newPos) {
+    await activity.broadcast({ team: task.team, board: task.board, task: task._id, actor: user._id, type: 'task.reordered', meta: { title: task.title } });
   }
   await invalidate(task);
   return getOne(task);
@@ -176,7 +189,7 @@ async function remove(task, user, role) {
     { $inc: { position: -1 } }
   );
   await removeFiles(fileNames);
-  await activity.log({ team: task.team, board: task.board, actor: user._id, action: 'task.deleted', meta: { title: task.title } });
+  await activity.log({ team: task.team, board: task.board, actor: user._id, action: 'task.deleted', meta: { title: task.title, taskId: String(task._id) } });
   await invalidate(task);
   return { deleted: true };
 }

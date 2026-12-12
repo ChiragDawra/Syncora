@@ -1,4 +1,4 @@
-const { Team, User, Board, Task, Comment, Activity } = require('../models');
+const { Team, User, Board, Task, Comment, Activity, Notification, Presence } = require('../models');
 const AppError = require('../utils/AppError');
 const activity = require('./activity.service');
 const cache = require('../utils/cache');
@@ -62,7 +62,7 @@ async function addMember(team, actor, actorRole, { email, role = 'member' }) {
   }
   team.members.push({ user: user._id, role });
   await team.save(); // schema validator caps members at 50
-  await activity.log({ team: team._id, actor: actor._id, action: 'member.added', meta: { name: user.name, role } });
+  await activity.log({ team: team._id, actor: actor._id, action: 'member.added', meta: { name: user.name, role, userId: String(user._id) } });
   await cache.invalidateTeam(team._id);
   return getDetails(team, actor._id);
 }
@@ -79,7 +79,7 @@ async function changeRole(team, actor, targetUserId, role) {
     team: team._id,
     actor: actor._id,
     action: 'member.role_changed',
-    meta: { name: user ? user.name : 'Unknown', from, to: role },
+    meta: { name: user ? user.name : 'Unknown', from, to: role, userId: String(targetUserId) },
   });
   return getDetails(team, actor._id);
 }
@@ -110,14 +110,14 @@ async function removeMember(team, actor, actorRole, targetUserId) {
     team: team._id,
     actor: actor._id,
     action: 'member.removed',
-    meta: { name: user ? user.name : 'Unknown', left: isSelf },
+    meta: { name: user ? user.name : 'Unknown', left: isSelf, userId: String(targetUserId) },
   });
   await cache.invalidateTeam(team._id);
   return { removed: true, left: isSelf };
 }
 
 // Cascade: boards, tasks, comments, activities, then files after the DB work succeeded
-async function remove(team) {
+async function remove(team, actorId) {
   const teamId = team._id;
   const boardIds = (await Board.find({ team: teamId }).select('_id').lean()).map((b) => b._id);
   const tasks = await Task.find({ team: teamId }).select('attachments.fileName').lean();
@@ -129,11 +129,14 @@ async function remove(team) {
     await Task.deleteMany({ team: teamId }, opts);
     await Board.deleteMany({ team: teamId }, opts);
     await Activity.deleteMany({ team: teamId }, opts);
+    await Notification.deleteMany({ team: teamId }, opts);
+    await Presence.deleteMany({ team: teamId }, opts);
     await Team.deleteOne({ _id: teamId }, opts);
   });
 
   await removeFiles(fileNames);
   await cache.del(cache.keys.teamDashboard(teamId), ...boardIds.map((id) => cache.keys.boardStats(id)));
+  if (actorId) await activity.broadcast({ team: teamId, actor: actorId, type: 'team.deleted', meta: { name: team.name } });
   return { deleted: true, boards: boardIds.length, tasks: tasks.length };
 }
 

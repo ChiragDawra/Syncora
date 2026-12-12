@@ -1,5 +1,5 @@
 const mongoose = require('mongoose');
-const { Board, Task, Comment } = require('../models');
+const { Board, Task, Comment, Presence, Notification } = require('../models');
 const activity = require('./activity.service');
 const cache = require('../utils/cache');
 const { removeFiles } = require('../utils/files');
@@ -51,10 +51,12 @@ async function remove(board, userId) {
     await Comment.deleteMany({ task: mongoose.trusted({ $in: taskIds }) }, opts);
     await Task.deleteMany({ board: board._id }, opts);
     await Board.deleteOne({ _id: board._id }, opts);
+    await Presence.deleteMany({ board: board._id }, opts);
+    await Notification.deleteMany({ board: board._id }, opts);
   });
 
   await removeFiles(fileNames);
-  await activity.log({ team: board.team, actor: userId, action: 'board.deleted', meta: { name: board.name, tasks: taskIds.length } });
+  await activity.log({ team: board.team, actor: userId, action: 'board.deleted', meta: { name: board.name, tasks: taskIds.length, boardId: String(board._id) } });
   await cache.invalidateTeam(board.team, board._id);
   return { deleted: true, tasks: taskIds.length };
 }

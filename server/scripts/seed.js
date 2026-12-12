@@ -1,11 +1,12 @@
-/* Demo data for Syncora. Drops the database first; refuses to run in production.
+/* Demo data for Syncora. Drops the database first; refuses to run in production
+ * (unless DEMO_MODE=true, which is meant for a throwaway demo database).
  * Logins (password Password123): owner@, admin@, member@, outsider@syncora.dev
  */
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const env = require('../src/config/env');
-const { User, Team, Board, Task, Comment, Activity } = require('../src/models');
+const { User, Team, Board, Task, Comment, Activity, Notification, Presence } = require('../src/models');
 const { uploadRoot } = require('../src/utils/files');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -27,10 +28,10 @@ trailer<</Root 1 0 R>>
 `;
 
 async function seed({ log = console.log } = {}) {
-  if (env.isProd) throw new Error('Refusing to seed: NODE_ENV is production');
+  if (env.isProd && !env.demoMode) throw new Error('Refusing to seed: NODE_ENV is production (set DEMO_MODE=true for a demo database)');
 
   await mongoose.connection.dropDatabase();
-  await Promise.all([User, Team, Board, Task, Comment, Activity].map((m) => m.syncIndexes()));
+  await Promise.all([User, Team, Board, Task, Comment, Activity, Notification, Presence].map((m) => m.syncIndexes()));
 
   // users: create() runs the pre('save') hook that hashes the password
   const [owner, admin, member, outsider] = await Promise.all([
@@ -145,8 +146,17 @@ async function seed({ log = console.log } = {}) {
     { team: core._id, board: sprint._id, task: erTask._id, actor: member._id, action: 'attachment.added', meta: { title: erTask.title, files: ['er-diagram-draft.pdf'] }, createdAt: ago(4) },
   ]);
 
-  log(`Seeded: 5 users, 2 teams, 3 boards, ${created.length + 1} tasks, ${comments.length} comments.`);
+  // a few notifications so the bell is not empty in the demo
+  const ownerTask = created.find((t) => t.assignee && t.assignee.equals(owner._id)) || created[0];
+  await Notification.insertMany([
+    { user: owner._id, team: core._id, board: erTask.board, task: erTask._id, actor: member._id, type: 'comment.mention', title: erTask.title, excerpt: '@Chirag Dawra the ER diagram is attached', createdAt: ago(3) },
+    { user: owner._id, team: core._id, board: ownerTask.board, task: ownerTask._id, actor: admin._id, type: 'task.assigned', title: ownerTask.title, createdAt: ago(26) },
+    { user: owner._id, team: core._id, board: byTitle('Draw ER diagram').board, task: byTitle('Draw ER diagram')._id, actor: admin._id, type: 'comment.added', title: 'Draw ER diagram', excerpt: 'Exported the PNG', read: true, createdAt: ago(50) },
+  ]);
+
+  log(`Seeded: 5 users, 2 teams, 3 boards, ${created.length + 1} tasks, ${comments.length} comments, 3 notifications.`);
   log(`Log in with owner@syncora.dev / ${PASSWORD} (also admin@, member@, outsider@)`);
+  return { users: 5, teams: 2, boards: 3, tasks: created.length + 1, comments: comments.length, notifications: 3 };
 }
 
 module.exports = seed;
