@@ -234,6 +234,31 @@ activitySchema.index({ team: 1, createdAt: -1 });
 activitySchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 90 }); // TTL: 90 days
 ```
 
+### 3.7 `notifications`
+
+| Field | Type | Notes |
+|---|---|---|
+| `user` | ObjectId → users | who it is for |
+| `team`, `board`, `task` | ObjectId | where it happened (task may be null) |
+| `actor` | ObjectId → users | who did it |
+| `type` | enum | `task.assigned`, `comment.added`, `comment.mention`, `task.completed` |
+| `title`, `excerpt` | String | task title and up to 140 chars of the comment |
+| `read` | Boolean | default false |
+| `createdAt` | Date | **TTL index: removed after 60 days** |
+
+Indexes: `{ user: 1, read: 1, createdAt: -1 }` (the bell's list and unread count), TTL on `createdAt`.
+
+### 3.8 `presences`
+
+One document per person per open board ("Viewing now").
+
+| Field | Type | Notes |
+|---|---|---|
+| `board`, `team`, `user` | ObjectId | |
+| `lastSeen` | Date | set by each heartbeat (upsert) |
+
+Indexes: unique `{ board: 1, user: 1 }` (a heartbeat updates, never duplicates), **TTL on `lastSeen` after 120 s** so closed tabs clean themselves up. The API counts only heartbeats from the last 45 s.
+
 ## 4. Populate examples
 
 ```js
@@ -303,8 +328,8 @@ Task.aggregate([
 
 | Delete | Also deletes |
 |---|---|
-| Team | its boards, tasks, comments, activities, and attachment files on disk |
-| Board | its tasks, their comments and files |
+| Team | its boards, tasks, comments, activities, notifications, presence rows, and attachment files on disk |
+| Board | its tasks, their comments and files, its presence rows and notifications |
 | Task | its comments (pre `deleteOne` hook) and files |
 
 Run team and board cascades in a **transaction** (`session.withTransaction`) on Atlas (replica set), so a crash can't leave orphans. `utils/transaction.js` checks whether the server is a replica set and runs the same work without a session on a standalone `mongod`. Delete files after the transaction commits; a failed file delete is only logged.

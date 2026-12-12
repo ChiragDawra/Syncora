@@ -4,6 +4,7 @@ A team task board built with the MERN stack for Back End Engineering-II (24CSE03
 
 - `server/`: Express REST API, MongoDB with Mongoose, JWT auth, team role checks, Multer uploads, aggregation stats, Winston logs, optional Redis cache.
 - `client/`: React (Vite) SPA with React Router, Context + useReducer, Axios and Tailwind.
+- **Live**: changes from teammates appear instantly (Server-Sent Events, Redis pub/sub across servers), a notification bell for assignments and @mentions, "Viewing now" avatars on each board, a public status page at `/status` and OpenAPI docs at `/api/docs`.
 - `docs/`: the full spec (PRD, API, database, data flow, frontend, testing, DevOps, viva). Start at [docs/README.md](docs/README.md).
 
 ## Quick start
@@ -37,6 +38,10 @@ cd server && PORT=5050 npm run dev:memory
 cd client && API_PROXY_TARGET=http://localhost:5050 npm run dev
 ```
 
+### Live demo
+
+`npm run dev:memory` turns on demo mode, so the login page has **Try the demo** buttons. Open the board in two windows (one incognito) as Owner and Member, then run `npm run demo:teammate` in `server/` to have a scripted teammate work on the board. The full script and viva answers are in [docs/DEMO.md](docs/DEMO.md).
+
 ### Demo logins
 
 Password `Password123` for all: `owner@syncora.dev` (team owner and platform admin), `admin@syncora.dev`, `member@syncora.dev`, `outsider@syncora.dev` (a different team, for the 403 demo).
@@ -47,7 +52,8 @@ Password `Password123` for all: `owner@syncora.dev` (team owner and platform adm
 |---|---|---|
 | server | `npm run dev` | API with nodemon |
 | server | `npm run dev:memory` | API with a zero-setup local MongoDB |
-| server | `npm test` | Jest + Supertest against in-memory MongoDB (72 tests) |
+| server | `npm test` | Jest + Supertest against in-memory MongoDB (92 tests) |
+| server | `npm run demo:teammate` | Scripted teammate edits the demo board (`--cleanup` deletes its task) |
 | server | `npm run lint` | ESLint |
 | server | `npm run seed` | Demo data |
 | client | `npm run dev` / `build` / `lint` | Vite dev server, production build, ESLint |

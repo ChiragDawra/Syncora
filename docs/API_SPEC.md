@@ -85,7 +85,20 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 37 | GET | `/admin/users` | platform admin | All users (paginated, search) |
 | 38 | GET | `/admin/stats` | platform admin | Counts of users, teams, tasks |
 
-Routes 37 and 38 are optional (P2).
+| 39 | POST | `/realtime/ticket` | auth | 60-second stream ticket for the live connection |
+| 40 | GET | `/realtime/stream?ticket=` | ticket | Server-Sent Events stream of the caller's team events |
+| 41 | GET | `/notifications?unread=&page=&limit=` | auth | My notifications, newest first, `meta.unreadCount` |
+| 42 | POST | `/notifications/read-all` | auth | Mark all mine read, returns `{ updated }` |
+| 43 | PATCH | `/notifications/:notificationId/read` | auth (own) | Mark one read |
+| 44 | GET | `/boards/:boardId/presence` | M | Who has the board open now |
+| 45 | POST | `/boards/:boardId/presence` | M | Heartbeat (every 20 s), returns viewers |
+| 46 | DELETE | `/boards/:boardId/presence` | M | Leave the board |
+| 47 | GET | `/status` | any | Status page data: db, cache, realtime, request metrics |
+| 48 | GET | `/docs`, `/docs/openapi.json` | any | Swagger UI and the OpenAPI 3 document |
+| 49 | GET | `/demo` | any | Demo mode on or off; demo accounts when on |
+| 50 | POST | `/demo/reset` | platform admin, demo mode | Wipe and re-seed the database |
+
+Routes 37 and 38 are optional (P2). Routes 39 to 50 are the live product features (see DEMO.md).
 
 ## 5. Endpoint details
 
@@ -212,16 +225,48 @@ curl -X POST http://localhost:5000/api/tasks/<taskId>/attachments \
 
 **DELETE `/comments/:commentId`** → 200.
 
+### 5.7 Live updates (Server-Sent Events)
+
+**POST `/realtime/ticket`** → 200 `{ ticket, expiresIn: 60 }`. The ticket is a JWT with `typ: "stream"`; it is refused as a login token.
+
+**GET `/realtime/stream?ticket=…`** → 200 `Content-Type: text/event-stream`, kept open. First message `{ type: "ready", mode }`, then one message per event, a `: ping` comment every 25 s. 401 `NO_TOKEN` / `INVALID_TOKEN` for a missing, expired or wrong-type ticket.
+
+```
+id: 6f1c…
+data: {"id":"6f1c…","type":"task.moved","team":"…","board":"…","task":"…","actor":{"_id":"…","name":"Chahat"},"meta":{"title":"Login page","from":"todo","to":"in_progress"},"at":"…"}
+```
+
+Event types: every activity action (`task.created`, `task.moved`, `comment.added`, `member.added`, ...) plus live-only `task.reordered`, `comment.updated`, `comment.deleted`, `presence.changed`, `team.deleted`, and per-user `notification` and `notifications.read`. Events carry ids and short text only; clients re-read details through REST.
+
+### 5.8 Notifications
+
+**GET `/notifications?unread=true&page=1&limit=20`** → `[ { _id, type, title, excerpt, read, actor{name,avatarUrl}, board{name,color}, task, createdAt } ]` + `meta.unreadCount`. Types: `task.assigned`, `comment.mention`, `comment.added`, `task.completed`.
+
+**PATCH `/notifications/:notificationId/read`** → 200 `{ notification }`. 404 if it isn't yours, 400 for a bad id.
+
+### 5.9 Presence
+
+**POST `/boards/:boardId/presence`** → 200 `{ viewers: [ { _id, name, avatarUrl, lastSeen } ] }`. A viewer counts for 45 s after their last heartbeat.
+
+### 5.10 Status, docs, demo
+
+**GET `/status`** → `{ status: "operational"|"degraded", version, commit, environment, demoMode, uptimeSeconds, db{state,pingMs}, cache{enabled,state}, realtime{mode,connections,users}, requests{total,lastMinute,byClass,latencyMs{avg,p50,p95,sample}}, checkedAt }`.
+
+**GET `/demo`** → `{ enabled: false }`, or with `DEMO_MODE=true` `{ enabled: true, password, accounts[] }`. **POST `/demo/reset`** → 404 when demo mode is off, 403 for non-admins.
+
 ## 6. Rate limits
 
 | Route group | Limit |
 |---|---|
 | `/auth/login`, `/auth/register` | 10 failed requests per 15 minutes per IP (successful logins don't count; `AUTH_RATE_LIMIT_MAX`) |
+| `/realtime/*` | 300 per 15 minutes per IP, separate from the main limit so reconnects don't eat it |
 | Everything else | 300 requests per 15 minutes per IP (optional) |
 
 ## 7. Versioning
 
 Start at `/api`. If a breaking change is needed later, add `/api/v2` and keep `/api` working. Mention this as API design practice in the viva.
+
+Interactive docs: `/api/docs` (Swagger UI) and `/api/docs/openapi.json`. TC-57 fails if a route is missing from the OpenAPI document.
 
 ## 8. Postman
 

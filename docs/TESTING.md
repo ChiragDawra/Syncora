@@ -104,6 +104,26 @@ Use this table in the report (chapter 7.2). Fill "Actual" and "Result" when you 
 | TC-38 | Cascade | DELETE /teams/:id | team with boards, tasks, comments | 200, related collections empty for that team | | |
 | TC-39 | General | GET /api/nope | unknown route | 404 NOT_FOUND | | |
 | TC-40 | General | Any 500 in production mode | forced error | no stack trace in body; logged with requestId | | |
+| TC-41 | Realtime | POST /realtime/ticket | with and without login | 401 / 200 `{ ticket, expiresIn: 60 }` | | |
+| TC-42 | Realtime | GET /realtime/stream | no ticket, a login token, ticket used as Bearer | 401 each time | | |
+| TC-43 | Realtime | stream + create/move task | member and outsider streams open | member gets `task.created`, `task.moved`; outsider gets nothing | | |
+| TC-44 | Realtime | PATCH /tasks/:id/move same column | reorder | `task.reordered` sent, no activity entry | | |
+| TC-45 | Realtime | create task assigned to member | member and admin streams | only the member gets the `notification` | | |
+| TC-46 | Realtime | add then remove outsider | outsider stream open | receives team events while a member, none after removal | | |
+| TC-47 | Notifications | POST /boards/:id/tasks | assignee = member; assignee = self | member notified, self not | | |
+| TC-48 | Notifications | PATCH /tasks/:id | change assignee | new assignee gets `task.assigned` | | |
+| TC-49 | Notifications | POST /tasks/:id/comments | `@Owner ...` by member | owner `comment.mention`, creator `comment.added`, author nothing | | |
+| TC-50 | Notifications | PATCH /tasks/:id/move | member moves owner's task to done | owner gets `task.completed` | | |
+| TC-51 | Notifications | ?unread, PATCH read, POST read-all | two unread | counts 2 → 1 → 0 | | |
+| TC-52 | Notifications | PATCH /notifications/:id/read | someone else's, bad id, no login, `unread=maybe` | 404, 400, 401, 400 | | |
+| TC-53 | Presence | POST/GET/DELETE /boards/:id/presence | two viewers, repeated beats | both listed once; leaving removes you | | |
+| TC-54 | Presence | heartbeat older than 45 s; outsider | | not listed; outsider 403 | | |
+| TC-55 | Cascade | DELETE /boards/:id | presence and notification rows | both removed | | |
+| TC-56 | Status | GET /status | no login | 200 operational, db ping, realtime and request stats | | |
+| TC-57 | Docs | every Express route | | present in the OpenAPI document | | |
+| TC-58 | Docs | GET /docs, /docs/openapi.json | | HTML with CSP allowing only the CDN; OpenAPI 3 JSON | | |
+| TC-59 | Demo | GET /demo, POST /demo/reset | demo mode off | `enabled: false`; reset 404 for admin, 403 for user | | |
+| TC-60 | Unit | findMentions | full name, first name, email, shared first name | matches only the unambiguous names | | |
 
 ## 4. Postman collection
 

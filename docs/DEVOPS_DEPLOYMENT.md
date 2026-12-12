@@ -19,7 +19,12 @@ LOG_LEVEL=info                  # error | warn | info | http | debug
 AUTH_RATE_LIMIT_MAX=10          # failed login/register attempts per 15 min per IP
 REDIS_URL=                      # empty = caching off, e.g. redis://localhost:6379
 CLOUDINARY_URL=                 # empty = local disk uploads
+STREAM_MAX_SECONDS=0            # end live streams after N s (0 = never; defaults to 280 on Vercel)
+DEMO_MODE=false                 # true = one-click demo logins + "reset demo data" (wipes the DB!)
+GIT_SHA=                        # optional, shown on the status page (Vercel/Render set their own)
 ```
+
+Live updates: with `REDIS_URL` set, events also travel over Redis pub/sub so every API instance can deliver them. On Vercel, functions can't hold a response open forever, so streams end after `STREAM_MAX_SECONDS` and the client reconnects with a new ticket; on Render or Docker they stay open. `npm run dev:memory` turns `DEMO_MODE` on; never turn it on with real users.
 
 `client/.env.example`:
 
@@ -256,6 +261,8 @@ jobs:
 ```
 
 CD: Render and Vercel both redeploy automatically when `main` changes, so the pipeline is **CI on GitHub → auto-deploy on merge**. Turn on branch protection for `main` so it needs the CI checks to pass.
+
+After a deploy, open `/status` on the client (or `GET /api/status`) to check the database, cache, live connections and latency, and `/api/docs` for the API reference.
 
 ## 7. Deployment
 

@@ -23,6 +23,7 @@ It is built as the Back End Engineering-II (24CSE0315) project. The stack and fe
 | 11 | [TESTING.md](TESTING.md) | Test strategy, test cases, Postman collection, Jest and Supertest, seed data |
 | 12 | [DEVOPS_DEPLOYMENT.md](DEVOPS_DEPLOYMENT.md) | Env vars, logging, Redis, Docker, GitHub Actions, deployment (unit 8, ETE) |
 | 13 | [REPORT_AND_VIVA.md](REPORT_AND_VIVA.md) | Report chapter mapping, deck outline, demo checklist, viva Q&A |
+| 13a | [DEMO.md](DEMO.md) | Live two-window demo script and viva answers for the live features |
 | 14 | [AGENTS.md](AGENTS.md) | Rules for any AI coding agent working in the repo |
 | 15 | [CLAUDE.md](CLAUDE.md) | Claude Code's project memory file (imports AGENTS.md) |
 

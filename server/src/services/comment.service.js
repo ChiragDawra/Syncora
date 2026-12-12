@@ -33,7 +33,7 @@ async function create(task, team, user, text) {
   // "commented on". Each person gets one notification, the mention wins.
   await team.populate('members.user', 'name');
   const mentioned = findMentions(text, team.members);
-  const shared = { team: task.team, board: task.board, task: task._id, actor: user._id, title: task.title, excerpt: text };
+  const shared = { team: task.team, board: task.board, task: task._id, actor: user._id, title: task.title, excerpt: text.slice(0, 140) };
   await notifications.notify({ ...shared, recipients: mentioned, type: 'comment.mention' });
   const watchers = [task.assignee, task.createdBy].filter(Boolean).map(String).filter((id) => !mentioned.includes(id));
   await notifications.notify({ ...shared, recipients: watchers, type: 'comment.added' });
