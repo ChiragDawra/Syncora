@@ -9,7 +9,7 @@ import useDebounce from '../hooks/useDebounce';
 import useAuth from '../hooks/useAuth';
 import usePresence from '../hooks/usePresence';
 import { useLiveEvents } from '../hooks/useRealtime';
-import { describeActivity } from '../utils/activity';
+import { describeActivity, actorName, isFromGithub } from '../utils/activity';
 import { getBoard, getBoardStats } from '../api/boards';
 import { TeamProvider } from '../context/TeamContext';
 import BoardHeader from '../components/boards/BoardHeader';
@@ -27,7 +27,7 @@ const FILTER_KEYS = ['status', 'priority', 'assignee', 'label', 'overdue', 'q'];
 const GRID = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' };
 
 // live events from teammates that get a toast on the board
-const TOAST_EVENTS = new Set(['task.created', 'task.moved', 'task.deleted', 'comment.added']);
+const TOAST_EVENTS = new Set(['task.created', 'task.moved', 'task.deleted', 'comment.added', 'github.linked', 'github.verification_failed']);
 
 function BoardView({ board, onBoardChange, onBoardReload }) {
   const { team } = useTeam();
@@ -93,14 +93,15 @@ function BoardView({ board, onBoardChange, onBoardReload }) {
   useLiveEvents((event) => {
     if (event.type === 'resync') return afterChange();
     if (event.board !== board._id) return undefined;
-    const mine = event.actor?._id === user._id;
+    // a change GitHub made counts as news even when my GitHub username made it
+    const mine = event.actor?._id === user._id && !isFromGithub(event);
     if (event.type === 'board.deleted') {
       if (!mine) toast.error(`${event.actor?.name || 'Someone'} deleted this board`);
       return navigate(`/teams/${team._id}`, { replace: true });
     }
     if (event.type === 'board.updated') return mine ? undefined : onBoardReload();
-    if (mine || !(event.type.startsWith('task.') || event.type.startsWith('comment.') || event.type.startsWith('attachment.'))) return undefined;
-    if (TOAST_EVENTS.has(event.type)) toast(`${event.actor?.name || 'Someone'} ${describeActivity({ action: event.type, meta: event.meta })}`, { id: event.id });
+    if (mine || !['task.', 'comment.', 'attachment.', 'github.'].some((p) => event.type.startsWith(p))) return undefined;
+    if (TOAST_EVENTS.has(event.type)) toast(`${actorName({ ...event, action: event.type })} ${describeActivity({ action: event.type, meta: event.meta })}`, { id: event.id });
     clearTimeout(liveTimer.current);
     liveTimer.current = setTimeout(afterChange, 300);
     return undefined;

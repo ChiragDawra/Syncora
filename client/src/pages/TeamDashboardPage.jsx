@@ -2,6 +2,9 @@ import useTeam from '../hooks/useTeam';
 import useFetch from '../hooks/useFetch';
 import useLiveRefetch from '../hooks/useLiveRefetch';
 import { getDashboard } from '../api/teams';
+import { getContributors } from '../api/github';
+import LiveFeed from '../components/dashboard/LiveFeed';
+import ContributorsTable from '../components/dashboard/ContributorsTable';
 import StatTile from '../components/dashboard/StatTile';
 import WorkloadTable from '../components/dashboard/WorkloadTable';
 import DueSoonList from '../components/dashboard/DueSoonList';
@@ -18,6 +21,18 @@ function Panel({ title, children, className = '' }) {
       {children}
     </section>
   );
+}
+
+// GitHub stats load on their own, so a GitHub problem never hides the rest of the dashboard
+function Contributors({ teamId }) {
+  const { data, meta, loading, error, refetch } = useFetch((cfg) => getContributors(teamId, cfg), [teamId]);
+  useLiveRefetch((e) => e.team === teamId && (e.type.startsWith('github.') || e.meta?.via === 'github' || e.type === 'task.moved'), () => refetch({ silent: true }), {
+    delay: 1200,
+    includeMine: true,
+  });
+  if (loading) return <Skeleton className="h-32 rounded-xl" />;
+  if (error) return <ErrorState title="Could not load contributions" message={error.message} onRetry={refetch} />;
+  return <ContributorsTable rows={data} repo={meta?.repo} />;
 }
 
 export default function TeamDashboardPage() {
@@ -73,6 +88,14 @@ export default function TeamDashboardPage() {
       <Panel title="Completed per day">
         <CompletedChart data={completedPerDay} />
       </Panel>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="Contributions on GitHub">
+          <Contributors teamId={team._id} />
+        </Panel>
+        <Panel title="Live activity">
+          <LiveFeed teamId={team._id} />
+        </Panel>
+      </div>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import useTeam from '../hooks/useTeam';
 import { deleteTeam, updateTeam } from '../api/teams';
 import MembersPanel from '../components/teams/MembersPanel';
+import GithubCard from '../components/github/GithubCard';
 import Input from '../components/common/Input';
 import TextArea from '../components/common/TextArea';
 import Button from '../components/common/Button';
@@ -62,6 +63,8 @@ export default function TeamSettingsPage() {
             </Button>
           </div>
         </form>
+
+        <GithubCard teamId={team._id} canManage={can('team:update')} onChanged={() => refetchTeam({ silent: true })} />
 
         {can('team:delete') && (
           <section className="rounded-2xl border border-red-200 bg-white p-5">

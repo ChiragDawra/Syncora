@@ -9,7 +9,7 @@ import Pagination from '../components/common/Pagination';
 import EmptyState from '../components/common/EmptyState';
 import ErrorState from '../components/common/ErrorState';
 import { CardSkeleton } from '../components/common/Skeleton';
-import { describeActivity, ACTIVITY_ICONS, LOGGED_EVENTS } from '../utils/activity';
+import { describeActivity, actorName, ACTIVITY_ICONS, LOGGED_EVENTS } from '../utils/activity';
 import { formatDateTime, timeAgo } from '../utils/format';
 
 export default function ActivityPage() {
@@ -39,7 +39,7 @@ export default function ActivityPage() {
               </div>
               <div className="min-w-0 flex-1 text-sm">
                 <p className="text-ink-muted">
-                  <span className="font-medium text-ink">{a.actor?.name || 'Someone'}</span> {describeActivity(a)}
+                  <span className="font-medium text-ink">{actorName(a)}</span> {describeActivity(a)}
                   {a.board?.name && <span className="text-slate-400"> · {a.board.name}</span>}
                 </p>
                 <time className="text-xs text-slate-400" dateTime={a.createdAt} title={formatDateTime(a.createdAt)}>

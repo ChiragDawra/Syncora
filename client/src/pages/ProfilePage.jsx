@@ -71,6 +71,8 @@ export default function ProfilePage() {
 
   const [name, setName] = useState(user.name);
   const [nameError, setNameError] = useState('');
+  const [githubLogin, setGithubLogin] = useState(user.githubLogin || '');
+  const [loginError, setLoginError] = useState('');
   const [savingName, setSavingName] = useState(false);
 
   const [pw, setPw] = useState({ currentPassword: '', newPassword: '', confirm: '' });
@@ -83,14 +85,23 @@ export default function ProfilePage() {
       setNameError('Name must be 2 to 60 characters');
       return;
     }
+    const login = githubLogin.trim().replace(/^@/, '');
+    if (login && !/^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/.test(login)) {
+      setLoginError('Letters, numbers and hyphens only, as on GitHub');
+      return;
+    }
     setSavingName(true);
     try {
-      const res = await updateMe({ name: name.trim() });
+      const res = await updateMe({ name: name.trim(), githubLogin: login });
       updateUser(res.data.user);
+      setGithubLogin(res.data.user.githubLogin || '');
       setNameError('');
-      toast.success('Name updated');
+      setLoginError('');
+      toast.success('Profile updated');
     } catch (err) {
-      setNameError(err.message);
+      const byField = Object.fromEntries((err.details || []).map((d) => [d.field, d.message]));
+      setNameError(byField.name || (byField.githubLogin ? '' : err.message));
+      setLoginError(byField.githubLogin || '');
     } finally {
       setSavingName(false);
     }
@@ -159,8 +170,18 @@ export default function ProfilePage() {
         <form onSubmit={saveName} noValidate className="space-y-4">
           <Input label="Name" name="name" value={name} onChange={(e) => setName(e.target.value)} error={nameError} maxLength={60} />
           <Input label="Email" name="email" value={user.email} disabled hint="Email can't be changed" />
+          <Input
+            label="GitHub username"
+            name="githubLogin"
+            placeholder="octocat"
+            value={githubLogin}
+            onChange={(e) => setGithubLogin(e.target.value)}
+            error={loginError}
+            hint="Your pull requests and commits are credited to you on the team's stats"
+            maxLength={40}
+          />
           <div className="flex justify-end">
-            <Button type="submit" loading={savingName} disabled={name.trim() === user.name}>
+            <Button type="submit" loading={savingName} disabled={name.trim() === user.name && githubLogin.trim().replace(/^@/, '').toLowerCase() === (user.githubLogin || '')}>
               Save
             </Button>
           </div>
