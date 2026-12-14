@@ -32,6 +32,7 @@ async function start() {
   // Graceful shutdown: finish in-flight requests, then close DB and Redis
   const shutdown = (signal) => {
     logger.info(`${signal} received, closing`);
+    ws.closeAll(); // open WebSockets would otherwise hold server.close() open
     server.close(async () => {
       await mongoose.connection.close();
       if (redis) await redis.quit().catch(() => {});

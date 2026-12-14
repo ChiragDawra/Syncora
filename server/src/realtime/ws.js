@@ -20,6 +20,7 @@ const MAX_FRAME = 64 * 1024; // the browser only sends small control frames
 const PING_MS = 25000;
 const OP = { text: 0x1, close: 0x8, ping: 0x9, pong: 0xa };
 const sockets = new Set();
+const raw = new Set(); // every upgraded socket, even mid-handshake, so shutdown can close them
 
 const acceptKey = (key) => crypto.createHash('sha1').update(key + GUID).digest('base64');
 
@@ -77,7 +78,8 @@ function parseFrames(buffer) {
 }
 
 function refuse(socket, status, text) {
-  socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
+  // send the answer, then drop the connection (no keep-alive on a refused upgrade)
+  socket.end(`HTTP/1.1 ${status} ${text}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`, () => socket.destroy());
 }
 
 function closeFrame(code) {
@@ -103,6 +105,8 @@ function attach(server, lookup) {
       return undefined;
     }
     socket.on('error', () => socket.destroy());
+    raw.add(socket);
+    socket.on('close', () => raw.delete(socket));
 
     const key = req.headers['sec-websocket-key'];
     const isWs = String(req.headers.upgrade || '').toLowerCase() === 'websocket';
@@ -183,4 +187,11 @@ function attach(server, lookup) {
 
 const stats = () => ({ connections: sockets.size });
 
-module.exports = { attach, stats, frame, parseFrames, acceptKey, PATH, OP };
+// Upgraded sockets leave http's own bookkeeping, so server.close() would wait on them forever
+function closeAll() {
+  for (const s of raw) s.destroy();
+  raw.clear();
+  sockets.clear();
+}
+
+module.exports = { attach, stats, closeAll, frame, parseFrames, acceptKey, PATH, OP };

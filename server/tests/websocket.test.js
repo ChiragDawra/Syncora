@@ -16,6 +16,7 @@ afterEach(() => {
   sockets.splice(0).forEach((s) => s.close && s.close());
 });
 afterAll((done) => {
+  ws.closeAll();
   server.closeAllConnections();
   server.close(() => done());
 });
