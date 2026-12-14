@@ -259,6 +259,38 @@ One document per person per open board ("Viewing now").
 
 Indexes: unique `{ board: 1, user: 1 }` (a heartbeat updates, never duplicates), **TTL on `lastSeen` after 120 s** so closed tabs clean themselves up. The API counts only heartbeats from the last 45 s.
 
+### 3.9 GitHub fields on `teams`, `tasks`, `users` and `activities`
+
+| Collection | Field | Type | Notes |
+|---|---|---|---|
+| teams | `key` | String | 2 to 6 capitals, from the team name on create (`Syncora Core` → `SYN`) |
+| teams | `taskCounter` | Number | `$inc`'d atomically by each new task to make its key |
+| teams | `github.repo` | String | `owner/name`, lowercase; empty = not connected |
+| teams | `github.secret` | String | **`select: false`** and removed in `toJSON`; returned once by the connect call |
+| teams | `github.requireVerification` | Boolean | true = only GitHub can move a task to Done |
+| teams | `github.connectedAt` | Date | |
+| tasks | `key`, `number` | String, Number | `SYN-12`; unique partial index `{ team: 1, key: 1 }` |
+| tasks | `startedAt` | Date | first time the task reached In progress (for hours to merge) |
+| tasks | `github.links[]` | embedded, max 30 | `{ type: pr\|commit, number, sha, headSha, url, title, author, state, merged, mergedAt, closes, branch, at }`; index `{ team: 1, 'github.links.headSha': 1 }` so a `check_run` webhook finds its task |
+| tasks | `github.verification` | embedded | `{ state: verified\|failed\|pending, reason, checkedAt, pr, sha }` |
+| users | `githubLogin` | String | lowercase GitHub username, credits PRs and commits to the member |
+| activities | `actor` | ObjectId, now optional | null when GitHub did it and no member has that username |
+
+Links are **embedded** in the task (bounded at 30, always read with the task) rather than a separate collection.
+
+### 3.10 `githubdeliveries`
+
+One document per webhook delivery GitHub has sent, for idempotency.
+
+| Field | Type | Notes |
+|---|---|---|
+| `_id` | String | the `X-GitHub-Delivery` header, so a repeat insert fails with a duplicate key (E11000) |
+| `team` | ObjectId | |
+| `event` | String | `pull_request`, `push`, `check_run`, ... |
+| `createdAt` | Date | **TTL 7 days** |
+
+If processing a delivery throws, its document is deleted so GitHub's retry runs again.
+
 ## 4. Populate examples
 
 ```js

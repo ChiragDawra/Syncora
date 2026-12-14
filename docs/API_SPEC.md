@@ -38,7 +38,7 @@ Error:
 
 ## 3. Error codes
 
-`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`, and for GitHub `VERIFICATION_REQUIRED` (409), `INVALID_SIGNATURE` (401), `GITHUB_NOT_CONNECTED`, `UNSUPPORTED_MEDIA_TYPE` (415), `GITHUB_UNREACHABLE` / `GITHUB_NOT_FOUND` / `GITHUB_ERROR` (502).
 
 ## 4. Endpoint summary
 
@@ -50,7 +50,7 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 2 | POST | `/auth/register` | any | Create account, return token |
 | 3 | POST | `/auth/login` | any | Return token |
 | 4 | GET | `/auth/me` | auth | Current user |
-| 5 | PATCH | `/auth/me` | auth | Update name |
+| 5 | PATCH | `/auth/me` | auth | Update name and GitHub username |
 | 6 | POST | `/auth/me/avatar` | auth | Upload avatar image (Multer, single) |
 | 7 | PATCH | `/auth/me/password` | auth | Change password (needs current password) |
 | 8 | POST | `/teams` | auth | Create team (caller = owner) |
@@ -98,7 +98,16 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 49 | GET | `/demo` | any | Demo mode on or off; demo accounts when on |
 | 50 | POST | `/demo/reset` | platform admin, demo mode | Wipe and re-seed the database |
 
-Routes 37 and 38 are optional (P2). Routes 39 to 50 are the live product features (see DEMO.md).
+| 51 | GET | `/realtime/ws?ticket=` | ticket | WebSocket upgrade: the same team events as the SSE stream, both ways (ping/pong) |
+| 52 | GET | `/teams/:teamId/github` | M | GitHub settings: repo, key, webhook URL, events (never the secret) |
+| 53 | PUT | `/teams/:teamId/github` | A | Connect or update the repo; returns the webhook secret once |
+| 54 | DELETE | `/teams/:teamId/github` | A | Disconnect GitHub |
+| 55 | GET | `/teams/:teamId/github/contributors` | M | Per-member tasks done, verified, PRs merged, commits, hours to merge |
+| 56 | POST | `/tasks/:taskId/github/verify` | M | Ask GitHub now whether the task's PR or commit is merged with passing checks |
+| 57 | POST | `/github/webhook/:teamId` | GitHub signature | Webhook receiver (`pull_request`, `push`, `check_run`, `check_suite`, `ping`) |
+| 58 | GET | `/mock-github/...` | any, mock mode only | Pretend GitHub REST API for demos and tests (not mounted in production) |
+
+Routes 37 and 38 are optional (P2). Routes 39 to 50 are the live product features and 51 to 58 the GitHub features (see DEMO.md).
 
 ## 5. Endpoint details
 
@@ -238,6 +247,26 @@ data: {"id":"6f1c…","type":"task.moved","team":"…","board":"…","task":"…
 
 Event types: every activity action (`task.created`, `task.moved`, `comment.added`, `member.added`, ...) plus live-only `task.reordered`, `comment.updated`, `comment.deleted`, `presence.changed`, `team.deleted`, and per-user `notification` and `notifications.read`. Events carry ids and short text only; clients re-read details through REST.
 
+**GET `/realtime/ws?ticket=…`** (WebSocket, RFC 6455) → `101 Switching Protocols`, then text frames: first `{ type: "ready", transport: "websocket", mode }`, then the same events as the SSE stream. Send `{"type":"ping"}` to get `{ type: "pong" }`. Refused with plain 401 (bad ticket) or 400 (bad handshake) before the upgrade. Close codes: 1002 for an unmasked client frame, 1009 for a frame over 64 KB.
+
+### 5.7b GitHub
+
+Every task has a `key` (`SYN-12`: team key + a per-team counter) and `github: { links[], verification }`. A link is `{ type: "pr"|"commit", number, sha, url, title, author, state, merged, closes, branch, at }`. Verification is `{ state: "verified"|"failed"|"pending", reason, checkedAt, pr, sha }`.
+
+**PUT `/teams/:teamId/github`** body `{ repo: "owner/name", requireVerification?, rotateSecret? }` → 200 `{ github: { connected, repo, key, requireVerification, webhookUrl, events }, secret?, keyedTasks }`. `secret` appears only when the repo is new or `rotateSecret` is true. 403 for members, 400 for a repo that isn't `owner/name`.
+
+**POST `/github/webhook/:teamId`** (called by GitHub). Headers: `X-GitHub-Event`, `X-GitHub-Delivery`, `X-Hub-Signature-256: sha256=<HMAC-SHA256 of the raw body with the team secret>`, `Content-Type: application/json`. Responses: 200 `{ event, handled, linked[], closed[], ... }`, 200 `{ duplicate: true }` for a delivery id already seen, 200 `{ ignored }` for another repository or an event we don't use, 401 `INVALID_SIGNATURE`, 404 when the team has no GitHub connection, 415 without a JSON body.
+
+Rules: a PR title, body, branch or commit message containing `close(s|d)`, `fix(es|ed)` or `resolve(s|d)` + the task key closes it; any other mention only links it. Opening a PR moves a To do task to In progress. A merged closing PR (or a closing commit pushed to the default branch) triggers verification: Syncora reads the PR and its check runs from GitHub's REST API and moves the task to Done only if it is merged and every check passed. A later `check_run`/`check_suite` completion verifies again.
+
+**PATCH `/tasks/:taskId/move`** and **POST `/boards/:boardId/tasks`** with `status: "done"`: when the team has `requireVerification` on, 409 `VERIFICATION_REQUIRED` with the reason, unless GitHub already verified the task.
+
+**POST `/tasks/:taskId/github/verify`** → 200 `{ verification, status, task }`. 400 `GITHUB_NOT_CONNECTED` if the team has no repo, 502 if GitHub can't be reached.
+
+**GET `/teams/:teamId/github/contributors`** → `[ { user{_id,name,avatarUrl}|null, githubLogin, tasksDone, tasksVerified, prsMerged, commits, avgHoursToMerge } ]`, `meta.repo`.
+
+Config: `GITHUB_MOCK=true` (dev and tests) points the client at the in-app mock; otherwise `GITHUB_API_URL` (default `https://api.github.com`) with optional `GITHUB_TOKEN`.
+
 ### 5.8 Notifications
 
 **GET `/notifications?unread=true&page=1&limit=20`** → `[ { _id, type, title, excerpt, read, actor{name,avatarUrl}, board{name,color}, task, createdAt } ]` + `meta.unreadCount`. Types: `task.assigned`, `comment.mention`, `comment.added`, `task.completed`.
@@ -260,6 +289,7 @@ Event types: every activity action (`task.created`, `task.moved`, `comment.added
 |---|---|
 | `/auth/login`, `/auth/register` | 10 failed requests per 15 minutes per IP (successful logins don't count; `AUTH_RATE_LIMIT_MAX`) |
 | `/realtime/*` | 300 per 15 minutes per IP, separate from the main limit so reconnects don't eat it |
+| `/github/webhook/*` | 600 per 15 minutes per IP, separate from the main limit (GitHub sends bursts) |
 | Everything else | 300 requests per 15 minutes per IP (optional) |
 
 ## 7. Versioning

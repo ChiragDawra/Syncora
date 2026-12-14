@@ -42,6 +42,39 @@ Backup plan if the laptop misbehaves: the 20 automated tests for these features 
 
 Reset between runs: Profile → **Reset demo data** (owner is a platform admin), or restart with `npm run dev:memory -- --reseed`.
 
+## 1b. GitHub demo (about 4 minutes)
+
+Syncora connects a team to a GitHub repository. Every task gets a key like `SYN-12`. A merged pull request that says `closes SYN-12` marks the task done, but only after Syncora asks GitHub whether the PR is really merged and its checks passed. No public URL is needed: `npm run dev:memory` turns on a **mock GitHub API** inside the server, and `npm run demo:github` plays GitHub's part by sending webhooks signed exactly the way GitHub signs them.
+
+Setup: the same two terminals as above, plus window **A** on the board **Syncora Core** and a second tab on the team **Dashboard** (scroll to **Live activity**, which shows a green **WebSocket** pill).
+
+Third terminal:
+
+```bash
+cd server
+npm run demo:github -- --step        # press Enter before each step; drop --step to run it straight through
+```
+
+| # | Script step | What the audience sees | Say |
+|---|---|---|---|
+| 1 | Connect `syncora-demo/app`, "Only GitHub can mark a task done" on | Team settings → GitHub shows the payload URL and a secret shown once. Task cards show keys like `SYN-3`. | "Connecting makes a random 48-character secret. GitHub signs every webhook with it, and we store it with `select:false` so the API never returns it again." |
+| 2 | Ping | Terminal prints `pong` | "GitHub sends a ping when you add a webhook. The signature is already checked here." |
+| 3 | PR #43 opened by chahat-demo mentions the Multer task | The task moves to In Progress by itself; toast "chahat-demo (GitHub) ..." | "Opening a PR that mentions a task starts it." |
+| 4 | PR #41 by chiragdawra says `closes` the Task filters task, CI test fails | The card gets the PR count | "The PR links to the task as evidence." |
+| 5 | Script tries to move that task to Done by hand | 409 `VERIFICATION_REQUIRED` with the reason | "With verification on, nobody can drag a task to Done. Only GitHub can." Try it yourself in window A: drag the card to Done and read the toast. |
+| 6 | PR #41 merged while the test still fails | Card shows a red **Not verified** badge; open the task: "1 of 2 checks failed: test" | "Merging isn't enough. We call GitHub's REST API for the PR and its check runs, so a webhook can't lie to us." |
+| 7 | Test fixed, `check_run` completes | Card moves to Done with a green **Verified** badge; activity says "via GitHub (PR #41)" | "The check_run webhook made us verify again. Now it passes." |
+| 8 | Same delivery sent again | Terminal: `duplicate: true` | "Idempotency: GitHub retries deliveries. Each one has an `X-GitHub-Delivery` id, stored with a unique index, so a retry changes nothing." |
+| 9 | Forged signature | 401 | "Wrong HMAC, rejected before we read the body." |
+| 10 | PR #42 by bhumika-demo closes the Board page task; push to main by chahat-demo closes the stats task | Two more cards go to Done | "A direct push to the default branch works too, using the commit's check runs." |
+| 11 | Contributors table | Terminal table, and the **Contributions on GitHub** panel on the dashboard | "Tasks done, verified, PRs merged, commits and average hours from start to merge, all from aggregation pipelines." |
+
+Open any finished task: the **GitHub** section lists the PRs and commits with links (the mock opens a small PR page) and a **Verify on GitHub** button that runs the same check on demand.
+
+Real GitHub instead of the mock: set `GITHUB_MOCK=false`, add a `GITHUB_TOKEN` (fine-grained, read-only on that repo), and give GitHub a public URL for the webhook, for example with `npx smee-client` or a deployed copy. Not needed for the evaluation.
+
+Backup plan: TC-61 to TC-80 cover all of this in `npm test` and GitHub Actions.
+
 ## 2. How it works (one slide)
 
 ```
@@ -57,10 +90,43 @@ Browser (EventSource) ──GET /api/realtime/stream?ticket=…──► Express
 3. Every service that already wrote an activity entry now also **publishes** an event on the bus. `stream.js` sends it only to connections whose user is in that team (or, for notifications, only to that user).
 4. Events carry ids and a title, never full documents. The page re-reads the data through the normal REST routes, so every permission check stays in one place.
 5. With `REDIS_URL` set, the bus also publishes to Redis, so a change on server 1 reaches a browser connected to server 2.
+6. The same events also go out over a **WebSocket** at `/api/realtime/ws?ticket=…` (the dashboard's Live activity panel). If the socket can't open, that panel falls back to the SSE stream.
+
+GitHub flow:
+
+```
+GitHub ──POST /api/github/webhook/:teamId──► raw body kept ─► HMAC-SHA256 check ─► delivery id stored (unique)
+                                                                    │
+     task key found in PR title/body/branch or commit message ◄─────┘
+                                │ closes SYN-12 and merged?
+                                ▼
+          GET /repos/:repo/pulls/:n  +  GET /repos/:repo/commits/:sha/check-runs   (real GitHub or the mock)
+                                │ all checks passed?
+                                ▼
+             task.move(done) ─► activity.log ─► bus ─► SSE + WebSocket ─► every open board
+```
 
 ## 3. Viva questions with short answers
 
-**Why Server-Sent Events and not WebSockets / Socket.IO?** Updates only flow server → browser; actions already go through REST. SSE is plain HTTP, works through the Vite proxy, compression and load balancers, reconnects automatically, and needs no new package. WebSockets would make sense for two-way traffic like collaborative typing.
+**Why both Server-Sent Events and WebSockets?** The board uses SSE: updates only flow server → browser, it's plain HTTP, reconnects by itself and works on Vercel. The dashboard's live feed uses a WebSocket to show the other way: one TCP connection upgraded with `101 Switching Protocols`, frames in both directions (the browser sends `ping`, the server answers `pong`). Both read the same event bus and the same team filter. Vercel can't hold WebSockets, so the panel falls back to SSE there.
+
+**How did you build WebSockets without a library?** `src/realtime/ws.js` handles the http server's `upgrade` event: checks the ticket, answers with `Sec-WebSocket-Accept` = base64(SHA-1(key + the fixed GUID from RFC 6455)), then reads and writes frames by hand. Browser frames must be masked (we close with 1002 if not), frames over 64 KB close with 1009, and a ping every 25 s finds dead connections (TC-76 to TC-80).
+
+**What is a webhook?** GitHub calling our API when something happens in the repository (a PR opened or merged, a push, a check finishing), instead of us polling GitHub. Our endpoint is `POST /api/github/webhook/:teamId` and needs no login, because the signature is the authentication.
+
+**How do you know a webhook really came from GitHub?** HMAC. GitHub sends `X-Hub-Signature-256: sha256=` + HMAC-SHA256(secret, raw body). We keep the exact raw bytes (`express.json`'s `verify` hook), compute the same HMAC with the team's secret and compare with `crypto.timingSafeEqual`, so the time taken doesn't leak how many characters matched. A wrong or missing signature gets 401 (TC-64).
+
+**Why the raw body and not `req.body`?** Re-serialising parsed JSON can change spacing or key order, so the HMAC would differ. The signature is over the bytes GitHub sent.
+
+**What is idempotency here?** GitHub may deliver the same event more than once. Each delivery has an `X-GitHub-Delivery` id; we insert it into `githubdeliveries` with the id as `_id`, so a second insert fails with a duplicate-key error and we answer `duplicate: true` without doing anything (TC-67). If processing throws, we delete the record so GitHub's retry can try again. A TTL index removes ids after 7 days.
+
+**Why ask GitHub again instead of trusting the webhook?** The webhook only says something happened. Verification reads the PR (`merged: true`) and its check runs from GitHub's REST API, so a stale, reordered or replayed event can't mark work done. If any check failed or is still running, the task stays where it is and shows the reason.
+
+**How do task keys stay unique?** The team document has a counter; `findOneAndUpdate` with `$inc` gives each new task the next number atomically, and a unique partial index on `{team, key}` backs it up (TC-63).
+
+**How do you match GitHub users to members?** Each person can add their GitHub username in Profile. Contribution stats group PRs and commits by GitHub login and join them to members; a login with no member still shows as its own row.
+
+**Why a mock GitHub?** The evaluation laptop has no public URL for GitHub to call. With `GITHUB_MOCK=true` the server mounts `/api/mock-github`, which answers the same two REST endpoints, and `demo:github` sends real, signed webhooks to the real endpoint. Only the GitHub side is pretend; our code path is the production one. The mock is never mounted in production.
 
 **How is the stream authenticated?** Short-lived ticket JWT with `typ: 'stream'` and a 60 s expiry, sent as a query parameter. `protect` rejects any token that has a `typ`, so a ticket can't be used as a login token (TC-42), and morgan masks `ticket=` in logs.
 

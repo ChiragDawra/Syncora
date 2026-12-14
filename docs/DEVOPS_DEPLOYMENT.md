@@ -21,10 +21,15 @@ REDIS_URL=                      # empty = caching off, e.g. redis://localhost:63
 CLOUDINARY_URL=                 # empty = local disk uploads
 STREAM_MAX_SECONDS=0            # end live streams after N s (0 = never; defaults to 280 on Vercel)
 DEMO_MODE=false                 # true = one-click demo logins + "reset demo data" (wipes the DB!)
+GITHUB_MOCK=false               # true = use the in-app mock GitHub API (dev/tests only; ignored in production)
+GITHUB_API_URL=                 # empty = https://api.github.com
+GITHUB_TOKEN=                   # optional read-only token for private repos and higher rate limits
 GIT_SHA=                        # optional, shown on the status page (Vercel/Render set their own)
 ```
 
 Live updates: with `REDIS_URL` set, events also travel over Redis pub/sub so every API instance can deliver them. On Vercel, functions can't hold a response open forever, so streams end after `STREAM_MAX_SECONDS` and the client reconnects with a new ticket; on Render or Docker they stay open. `npm run dev:memory` turns `DEMO_MODE` on; never turn it on with real users.
+
+GitHub: each team's webhook points at `https://<api-host>/api/github/webhook/<teamId>` (shown in Team settings). The signing secret is per team and lives in the database, not in env vars. `npm run dev:memory` turns `GITHUB_MOCK` on so the demo needs no public URL. WebSockets (`/api/realtime/ws`) work on Render and Docker; Vercel functions can't accept them, so the dashboard's live feed falls back to Server-Sent Events there.
 
 `client/.env.example`:
 

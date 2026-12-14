@@ -124,6 +124,26 @@ Use this table in the report (chapter 7.2). Fill "Actual" and "Result" when you 
 | TC-58 | Docs | GET /docs, /docs/openapi.json | | HTML with CSP allowing only the CDN; OpenAPI 3 JSON | | |
 | TC-59 | Demo | GET /demo, POST /demo/reset | demo mode off | `enabled: false`; reset 404 for admin, 403 for user | | |
 | TC-60 | Unit | findMentions | full name, first name, email, shared first name | matches only the unambiguous names | | |
+| TC-61 | Unit | github/signature | right secret and body; wrong secret, changed body, missing header | only the exact match passes | | |
+| TC-62 | Unit | github/keys | `closes SYN-1`, `see SYN-2`, `ABC-1` | closes, links, ignores other teams' keys | | |
+| TC-63 | GitHub | POST /boards/:id/tasks | two tasks in a new team | keys `TES-1`, `TES-2`; team key from its name | | |
+| TC-64 | GitHub | PUT /teams/:id/github | owner, then member; bad repo | secret returned once; member 403; 400 | | |
+| TC-65 | Auth | PATCH /auth/me | `githubLogin` mixed case; invalid | stored lowercase; 400 | | |
+| TC-66 | GitHub | POST /github/webhook/:teamId | no or wrong signature; unconnected team; ping | 401, 404, 200 pong | | |
+| TC-67 | GitHub | webhook | same `X-GitHub-Delivery` twice | second answer `duplicate: true`, task changed once | | |
+| TC-68 | GitHub | webhook pull_request | opened, then merged with green checks | To do → In progress → Done, verified, PR saved as evidence | | |
+| TC-69 | GitHub | webhook pull_request, check_run | merged with a failing check, then fixed | stays out of Done with the reason; check_run closes it | | |
+| TC-70 | GitHub | webhook push | `fixes KEY` on main; on a feature branch | main closes it; feature branch only links | | |
+| TC-71 | GitHub | webhook | another repository; another team's key | ignored; nothing linked | | |
+| TC-72 | GitHub | PATCH /tasks/:id/move | verification on, move to done | 409 VERIFICATION_REQUIRED until GitHub proves it | | |
+| TC-73 | GitHub | POST /tasks/:id/github/verify | PR not merged, then merged and green | reason given; then task moves to Done | | |
+| TC-74 | GitHub | POST /tasks/:id/github/verify | team without a repo | 400 GITHUB_NOT_CONNECTED | | |
+| TC-75 | GitHub | GET /teams/:id/github/contributors | PRs and commits by members and an unknown login | per-member counts; unknown login gets its own row | | |
+| TC-76 | WebSocket | GET /realtime/ws | valid ticket | 101 with the RFC accept key, then `ready` | | |
+| TC-77 | WebSocket | GET /realtime/ws | no ticket, login JWT, version 8 | 401, 401, 400 | | |
+| TC-78 | WebSocket | team event | member and outsider connected | only the member receives it | | |
+| TC-79 | WebSocket | ping frame, `{"type":"ping"}`, close | | pong frame, pong message, close frame | | |
+| TC-80 | WebSocket | unmasked client frame | | close 1002 | | |
 
 ## 4. Postman collection
 

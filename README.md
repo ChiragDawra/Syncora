@@ -5,6 +5,7 @@ A team task board built with the MERN stack for Back End Engineering-II (24CSE03
 - `server/`: Express REST API, MongoDB with Mongoose, JWT auth, team role checks, Multer uploads, aggregation stats, Winston logs, optional Redis cache.
 - `client/`: React (Vite) SPA with React Router, Context + useReducer, Axios and Tailwind.
 - **Live**: changes from teammates appear instantly (Server-Sent Events, Redis pub/sub across servers), a notification bell for assignments and @mentions, "Viewing now" avatars on each board, a public status page at `/status` and OpenAPI docs at `/api/docs`.
+- **GitHub**: connect a repository and every task gets a key like `SYN-12`. A merged pull request that says `closes SYN-12` moves the task to Done, but only after Syncora checks with GitHub that it is merged and its CI passed (signed, idempotent webhooks). A live activity feed over WebSockets and per-member contribution stats sit on the dashboard.
 - `docs/`: the full spec (PRD, API, database, data flow, frontend, testing, DevOps, viva). Start at [docs/README.md](docs/README.md).
 
 ## Quick start
@@ -40,7 +41,7 @@ cd client && API_PROXY_TARGET=http://localhost:5050 npm run dev
 
 ### Live demo
 
-`npm run dev:memory` turns on demo mode, so the login page has **Try the demo** buttons. Open the board in two windows (one incognito) as Owner and Member, then run `npm run demo:teammate` in `server/` to have a scripted teammate work on the board. The full script and viva answers are in [docs/DEMO.md](docs/DEMO.md).
+`npm run dev:memory` turns on demo mode, so the login page has **Try the demo** buttons. Open the board in two windows (one incognito) as Owner and Member, then run `npm run demo:teammate` in `server/` to have a scripted teammate work on the board, and `npm run demo:github` to watch pull requests close tasks. The full script and viva answers are in [docs/DEMO.md](docs/DEMO.md).
 
 ### Demo logins
 
@@ -52,8 +53,9 @@ Password `Password123` for all: `owner@syncora.dev` (team owner and platform adm
 |---|---|---|
 | server | `npm run dev` | API with nodemon |
 | server | `npm run dev:memory` | API with a zero-setup local MongoDB |
-| server | `npm test` | Jest + Supertest against in-memory MongoDB (92 tests) |
+| server | `npm test` | Jest + Supertest against in-memory MongoDB (112 tests) |
 | server | `npm run demo:teammate` | Scripted teammate edits the demo board (`--cleanup` deletes its task) |
+| server | `npm run demo:github` | Plays GitHub against the local API: signed webhooks and a mock GitHub API (`--step`, `--reset`, `--fast`) |
 | server | `npm run lint` | ESLint |
 | server | `npm run seed` | Demo data |
 | client | `npm run dev` / `build` / `lint` | Vite dev server, production build, ESLint |
