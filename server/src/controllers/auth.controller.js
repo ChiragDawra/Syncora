@@ -18,7 +18,7 @@ exports.login = asyncHandler(async (req, res) => {
 exports.me = (req, res) => ok(res, { user: req.user });
 
 exports.updateMe = asyncHandler(async (req, res) => {
-  ok(res, { user: await authService.updateMe(req.user, { name: req.body.name }) });
+  ok(res, { user: await authService.updateMe(req.user, { name: req.body.name, githubLogin: req.body.githubLogin }) });
 });
 
 exports.uploadAvatar = asyncHandler(async (req, res) => {

@@ -7,4 +7,5 @@ module.exports = {
   Activity: require('./Activity'),
   Notification: require('./Notification'),
   Presence: require('./Presence'),
+  GithubDelivery: require('./GithubDelivery'),
 };

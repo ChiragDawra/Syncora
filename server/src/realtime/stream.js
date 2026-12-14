@@ -78,4 +78,4 @@ function open(req, res, user, teamIds) {
 
 const stats = () => ({ mode: bus.mode(), connections: connections.size, users: new Set([...connections].map((c) => c.userId)).size });
 
-module.exports = { open, stats, canDeliver };
+module.exports = { open, stats, canDeliver, updateMembership, afterDelivery };

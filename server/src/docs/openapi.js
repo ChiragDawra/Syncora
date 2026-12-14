@@ -55,7 +55,7 @@ const spec = {
   security: [{ bearerAuth: [] }],
   tags: [
     { name: 'System' }, { name: 'Auth' }, { name: 'Teams' }, { name: 'Boards' }, { name: 'Tasks' },
-    { name: 'Comments' }, { name: 'Notifications' }, { name: 'Realtime' }, { name: 'Demo' }, { name: 'Admin' },
+    { name: 'Comments' }, { name: 'Notifications' }, { name: 'Realtime' }, { name: 'GitHub' }, { name: 'Demo' }, { name: 'Admin' },
   ],
   paths: {
     '/health': { get: op('System', 'Liveness: 200 when the database is connected, 503 otherwise', { public: true }) },
@@ -65,7 +65,7 @@ const spec = {
     '/auth/login': { post: op('Auth', 'Log in and get a JWT', { public: true, body: json(obj({ email: str(), password: str() }, ['email', 'password'])), responses: ok('User and token', obj({ user: ref('User'), token: str() })), errors: [400, 401, 429] }) },
     '/auth/me': {
       get: op('Auth', 'The logged-in user', { responses: ok('User', obj({ user: ref('User') })) }),
-      patch: op('Auth', 'Change my name', { body: json(obj({ name: str() }, ['name'])), errors: [400, 401] }),
+      patch: op('Auth', 'Change my name and/or GitHub username (send at least one; "" unlinks GitHub)', { body: json(obj({ name: str(), githubLogin: str({ example: 'chiragdawra' }) })), errors: [400, 401] }),
     },
     '/auth/me/avatar': { post: op('Auth', 'Upload an avatar (multipart field "avatar", image up to the size limit)', { body: { required: true, content: { 'multipart/form-data': { schema: obj({ avatar: str({ format: 'binary' }) }) } } }, errors: [400, 401, 413] }) },
     '/auth/me/password': { patch: op('Auth', 'Change my password', { body: json(obj({ currentPassword: str(), newPassword: str() }, ['currentPassword', 'newPassword'])), errors: [400, 401] }) },
@@ -86,6 +86,41 @@ const spec = {
     },
     '/teams/{teamId}/dashboard': { get: op('Teams', 'Dashboard numbers (aggregation, cached in Redis when on)', { params: [idParam('teamId')], errors: [401, 403, 404] }) },
     '/teams/{teamId}/activity': { get: op('Teams', 'Activity log, newest first', { params: [idParam('teamId'), ...page], errors: [401, 403, 404] }) },
+    '/teams/{teamId}/github': {
+      get: op('GitHub', 'Connected repository, webhook URL and task key (the secret is never shown again)', { params: [idParam('teamId')], responses: ok('GitHub settings', obj({ github: ref('GithubSettings') })), errors: [401, 403, 404] }),
+      put: op('GitHub', 'Connect or update the repository (owner, admin). A new connection or rotateSecret returns the webhook secret once', {
+        params: [idParam('teamId')],
+        body: json(obj({ repo: str({ example: 'chiragdawra/syncora' }), requireVerification: { type: 'boolean', description: 'Done only after GitHub verifies the task' }, rotateSecret: { type: 'boolean' } }, ['repo'])),
+        responses: ok('Settings, the secret when new, and how many older tasks got keys', obj({ github: ref('GithubSettings'), secret: str(), keyedTasks: { type: 'integer' } })),
+        errors: [400, 401, 403, 404],
+      }),
+      delete: op('GitHub', 'Disconnect the repository (owner, admin)', { params: [idParam('teamId')], errors: [401, 403, 404] }),
+    },
+    '/teams/{teamId}/github/contributors': {
+      get: op('GitHub', 'Per member: tasks done, tasks GitHub verified, PRs merged, commits linked, average hours from start to merge', {
+        params: [idParam('teamId')],
+        responses: ok('Rows, best first; meta.repo', { type: 'array', items: ref('Contributor') }),
+        errors: [401, 403, 404],
+      }),
+    },
+    '/github/webhook/{teamId}': {
+      post: op('GitHub', 'GitHub webhook receiver (pull_request, push, check_run, check_suite, ping)', {
+        public: true,
+        description:
+          'Authenticated by HMAC: X-Hub-Signature-256 = "sha256=" + hex(HMAC-SHA256(secret, raw body)). Idempotent: a repeated X-GitHub-Delivery id ' +
+          'returns { duplicate: true } and changes nothing. A merged PR or a push to the default branch that says "closes SYN-12" verifies SYN-12 through the ' +
+          'GitHub API (merged + all checks passed) and moves it to Done.',
+        params: [
+          idParam('teamId'),
+          { name: 'X-GitHub-Event', in: 'header', required: true, schema: str({ example: 'pull_request' }) },
+          { name: 'X-GitHub-Delivery', in: 'header', required: true, schema: str({ format: 'uuid' }) },
+          { name: 'X-Hub-Signature-256', in: 'header', required: true, schema: str({ example: 'sha256=4f2a...' }) },
+        ],
+        body: json({ type: 'object', description: 'The GitHub event payload, sent as application/json' }),
+        responses: ok('What the delivery changed', obj({ event: str(), deliveryId: str(), linked: { type: 'array', items: str() }, started: { type: 'array', items: str() }, verified: { type: 'array', items: str() }, failed: { type: 'array', items: str() }, pending: { type: 'array', items: str() }, duplicate: { type: 'boolean' } })),
+        errors: [400, 401, 404, 415],
+      }),
+    },
     '/teams/{teamId}/boards': {
       get: op('Boards', "The team's boards", { params: [idParam('teamId'), q('archived', str({ enum: ['true', 'false', 'all'] }))], errors: [401, 403, 404] }),
       post: op('Boards', 'Create a board (owner, admin)', { params: [idParam('teamId')], body: json(obj({ name: str(), description: str(), color: str({ example: '#6366f1' }) }, ['name'])), responses: created('Board'), errors: [400, 401, 403, 404] }),
@@ -126,7 +161,14 @@ const spec = {
       patch: op('Tasks', 'Edit a task (a new assignee gets a notification)', { params: [idParam('taskId')], body: json(taskBody), errors: [400, 401, 403, 404] }),
       delete: op('Tasks', 'Delete a task (creator, admin, owner)', { params: [idParam('taskId')], errors: [401, 403, 404] }),
     },
-    '/tasks/{taskId}/move': { patch: op('Tasks', 'Move to a column and position (drag and drop)', { params: [idParam('taskId')], body: json(obj({ status: str({ enum: STATUSES }), position: { type: 'integer', minimum: 0 } }, ['status'])), errors: [400, 401, 403, 404] }) },
+    '/tasks/{taskId}/move': { patch: op('Tasks', 'Move to a column and position (drag and drop). 409 VERIFICATION_REQUIRED when the team requires GitHub verification for Done', { params: [idParam('taskId')], body: json(obj({ status: str({ enum: STATUSES }), position: { type: 'integer', minimum: 0 } }, ['status'])), errors: [400, 401, 403, 404, 409] }) },
+    '/tasks/{taskId}/github/verify': {
+      post: op('GitHub', 'Ask GitHub now: a merged PR (or default-branch commit) with all checks passing moves the task to Done; otherwise the reason is saved', {
+        params: [idParam('taskId')],
+        responses: ok('Verdict and the task', obj({ verification: ref('Verification'), status: str({ enum: STATUSES }), task: ref('Task') })),
+        errors: [400, 401, 403, 404],
+      }),
+    },
     '/tasks/{taskId}/attachments': { post: op('Tasks', 'Upload files (multipart field "files", up to 5)', { params: [idParam('taskId')], body: { required: true, content: { 'multipart/form-data': { schema: obj({ files: { type: 'array', items: str({ format: 'binary' }) } }) } } }, errors: [400, 401, 403, 404, 413] }) },
     '/tasks/{taskId}/attachments/{attachmentId}': { delete: op('Tasks', 'Remove an attachment', { params: [idParam('taskId'), idParam('attachmentId')], errors: [401, 403, 404] }) },
     '/tasks/{taskId}/comments': {
@@ -153,6 +195,15 @@ const spec = {
       }),
     },
 
+    '/realtime/ws': {
+      get: op('Realtime', 'WebSocket live feed (HTTP upgrade): same events as the stream, both directions', {
+        public: true,
+        description: 'new WebSocket("ws://host/api/realtime/ws?ticket=..."). 101 Switching Protocols, then JSON text frames {type, team, actor, meta, at}. Send {"type":"ping"} to get {"type":"pong"}. Not on Vercel (no WebSockets there): the client falls back to the SSE stream.',
+        params: [{ name: 'ticket', in: 'query', required: true, schema: str() }],
+        responses: { 101: { description: 'Switching Protocols' } },
+        errors: [400, 401],
+      }),
+    },
     '/demo': { get: op('Demo', 'Is demo mode on, and the demo accounts', { public: true }) },
     '/demo/reset': { post: op('Demo', 'Wipe and re-seed the demo database (platform admin, demo mode only)', { errors: [401, 403, 404] }) },
 
@@ -162,14 +213,24 @@ const spec = {
   components: {
     securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
     schemas: {
-      User: obj({ _id: str(), name: str(), email: str(), avatarUrl: str(), role: str({ enum: ['user', 'admin'] }) }),
+      User: obj({ _id: str(), name: str(), email: str(), avatarUrl: str(), role: str({ enum: ['user', 'admin'] }), githubLogin: str() }),
       Task: obj({
         _id: str(), board: str(), team: str(), title: str(), description: str(),
         status: str({ enum: STATUSES }), priority: str({ enum: PRIORITIES }),
         assignee: { ...ref('User'), nullable: true }, dueDate: { type: 'string', format: 'date-time', nullable: true },
         labels: { type: 'array', items: str() }, position: { type: 'integer' }, isOverdue: { type: 'boolean' },
         commentCount: { type: 'integer' }, attachmentCount: { type: 'integer' },
+        key: str({ example: 'SYN-12' }), number: { type: 'integer' }, startedAt: { type: 'string', format: 'date-time', nullable: true },
+        github: obj({ links: { type: 'array', items: ref('GithubLink') }, verification: ref('Verification') }),
       }),
+      GithubLink: obj({
+        type: str({ enum: ['pr', 'commit'] }), number: { type: 'integer' }, sha: str(), headSha: str(), url: str(), title: str(),
+        author: str({ description: 'GitHub username' }), state: str(), merged: { type: 'boolean' }, mergedAt: { type: 'string', format: 'date-time', nullable: true },
+        closes: { type: 'boolean', description: 'true for "closes KEY", false for a plain mention' }, branch: str(),
+      }),
+      Verification: obj({ state: str({ enum: ['pending', 'verified', 'failed'], nullable: true }), reason: str({ example: '1 of 3 checks failed: test' }), checkedAt: { type: 'string', format: 'date-time', nullable: true }, pr: { type: 'integer', nullable: true }, sha: str() }),
+      GithubSettings: obj({ connected: { type: 'boolean' }, repo: str(), requireVerification: { type: 'boolean' }, connectedAt: { type: 'string', format: 'date-time', nullable: true }, key: str({ example: 'SYN' }), webhookUrl: str(), events: { type: 'array', items: str() } }),
+      Contributor: obj({ user: { ...obj({ _id: str(), name: str(), avatarUrl: str() }), nullable: true }, githubLogin: str(), tasksDone: { type: 'integer' }, tasksVerified: { type: 'integer' }, prsMerged: { type: 'integer' }, commits: { type: 'integer' }, avgHoursToMerge: { type: 'number', nullable: true } }),
       Notification: obj({
         _id: str(), type: str({ enum: ['task.assigned', 'comment.added', 'comment.mention', 'task.completed'] }),
         actor: ref('User'), team: str(), board: obj({ _id: str(), name: str() }), task: str(),
@@ -188,8 +249,9 @@ const spec = {
         [401, 'Not logged in, or the token is invalid or expired'],
         [403, 'Logged in, but your role or team does not allow this'],
         [404, 'Not found'],
-        [409, 'Conflict (already exists)'],
+        [409, 'Conflict (already exists, or GitHub has not verified the task yet)'],
         [413, 'File too large'],
+        [415, 'Webhook body must be application/json'],
         [429, 'Too many requests'],
       ].map(([code, description]) => [`E${code}`, { description, content: { 'application/json': { schema: ref('Error') } } }])
     ),

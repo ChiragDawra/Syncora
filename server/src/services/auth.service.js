@@ -25,8 +25,9 @@ async function login({ email, password }) {
   return { user, token: signToken(user._id) };
 }
 
-async function updateMe(user, { name }) {
-  user.name = name;
+async function updateMe(user, { name, githubLogin }) {
+  if (name !== undefined) user.name = name;
+  if (githubLogin !== undefined) user.githubLogin = String(githubLogin).toLowerCase();
   await user.save();
   return user;
 }

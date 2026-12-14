@@ -32,6 +32,17 @@ module.exports = Object.freeze({
   // Demo mode: one-click demo logins on the login page and a "reset demo data" button.
   // Reset wipes the database, so never turn this on for real data.
   demoMode: process.env.DEMO_MODE === 'true',
+  // GitHub integration (unit 8: webhooks). GITHUB_MOCK serves a fake GitHub API from this
+  // server at /api/mock-github, so the whole flow runs on a laptop with no public URL.
+  // It is never on in production.
+  githubMock: process.env.GITHUB_MOCK === 'true' && process.env.NODE_ENV !== 'production',
+  githubApiUrl: (
+    process.env.GITHUB_API_URL ||
+    (process.env.GITHUB_MOCK === 'true' && process.env.NODE_ENV !== 'production'
+      ? `http://127.0.0.1:${Number(process.env.PORT) || 5000}/api/mock-github`
+      : 'https://api.github.com')
+  ).replace(/\/$/, ''),
+  githubToken: process.env.GITHUB_TOKEN || '', // optional: higher rate limit and private repos
   gitSha: process.env.GIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || '',
   isProd: process.env.NODE_ENV === 'production',
   isTest: process.env.NODE_ENV === 'test',

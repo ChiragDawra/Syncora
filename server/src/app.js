@@ -32,7 +32,16 @@ app.use(
     filter: (req, res) => !String(res.getHeader('Content-Type') || '').startsWith('text/event-stream') && compression.filter(req, res),
   })
 );
-app.use(express.json({ limit: '1mb' })); // 5. JSON body with a size cap
+// 5. JSON body with a size cap. GitHub webhooks also keep the raw bytes: the HMAC signature
+// is over the exact body GitHub sent, and re-serialising req.body would not match it.
+app.use(
+  express.json({
+    limit: '1mb',
+    verify: (req, _res, buf) => {
+      if (req.originalUrl.startsWith('/api/github/webhook/')) req.rawBody = buf;
+    },
+  })
+);
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 morgan.token('id', (req) => req.id);
 // the live stream URL carries a short-lived ticket; keep it out of the logs

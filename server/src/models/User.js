@@ -18,6 +18,14 @@ const userSchema = new Schema(
     avatarUrl: { type: String, default: '' },
     role: { type: String, enum: ['user', 'admin'], default: 'user' }, // platform role, not team role
     isActive: { type: Boolean, default: true },
+    // GitHub username: links merged PRs and commits to this person (contribution stats)
+    githubLogin: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      default: '',
+      match: [/^$|^[a-z0-9](?:[a-z0-9-]{0,37}[a-z0-9])?$/, 'Not a valid GitHub username'],
+    },
   },
   {
     timestamps: true,

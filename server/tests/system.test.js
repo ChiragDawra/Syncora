@@ -7,7 +7,7 @@ const { User } = require('../src/models');
 const MOUNTS = {
   '/health': 'health', '/status': 'status', '/docs': 'docs', '/realtime': 'realtime', '/auth': 'auth',
   '/teams': 'team', '/boards': 'board', '/tasks': 'task', '/comments': 'comment', '/admin': 'admin',
-  '/notifications': 'notification', '/demo': 'demo',
+  '/notifications': 'notification', '/demo': 'demo', '/github': 'github',
 };
 
 function expressRoutes() {

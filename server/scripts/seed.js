@@ -6,7 +6,7 @@ const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const env = require('../src/config/env');
-const { User, Team, Board, Task, Comment, Activity, Notification, Presence } = require('../src/models');
+const { User, Team, Board, Task, Comment, Activity, Notification, Presence, GithubDelivery } = require('../src/models');
 const { uploadRoot } = require('../src/utils/files');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -31,13 +31,14 @@ async function seed({ log = console.log } = {}) {
   if (env.isProd && !env.demoMode) throw new Error('Refusing to seed: NODE_ENV is production (set DEMO_MODE=true for a demo database)');
 
   await mongoose.connection.dropDatabase();
-  await Promise.all([User, Team, Board, Task, Comment, Activity, Notification, Presence].map((m) => m.syncIndexes()));
+  await Promise.all([User, Team, Board, Task, Comment, Activity, Notification, Presence, GithubDelivery].map((m) => m.syncIndexes()));
 
   // users: create() runs the pre('save') hook that hashes the password
   const [owner, admin, member, outsider] = await Promise.all([
-    User.create({ name: 'Chirag Dawra', email: 'owner@syncora.dev', password: PASSWORD, role: 'admin' }),
-    User.create({ name: 'Bhumika', email: 'admin@syncora.dev', password: PASSWORD }),
-    User.create({ name: 'Chahat', email: 'member@syncora.dev', password: PASSWORD }),
+    // githubLogin links demo PRs and commits to people (npm run demo:github)
+    User.create({ name: 'Chirag Dawra', email: 'owner@syncora.dev', password: PASSWORD, role: 'admin', githubLogin: 'chiragdawra' }),
+    User.create({ name: 'Bhumika', email: 'admin@syncora.dev', password: PASSWORD, githubLogin: 'bhumika-demo' }),
+    User.create({ name: 'Chahat', email: 'member@syncora.dev', password: PASSWORD, githubLogin: 'chahat-demo' }),
     User.create({ name: 'Outsider Olu', email: 'outsider@syncora.dev', password: PASSWORD }),
   ]);
   const extra = await User.create({ name: 'Chirag Bansal', email: 'bansal@syncora.dev', password: PASSWORD });
@@ -87,10 +88,15 @@ async function seed({ log = console.log } = {}) {
   ];
 
   const positions = {};
+  let number = 0; // task keys SYN-1, SYN-2, ... in creation order
   const build = (board, [title, status, priority, who, due, labels]) => {
     const key = `${board._id}:${status}`;
     positions[key] = (positions[key] ?? -1) + 1;
+    number += 1;
     return {
+      key: `${core.key}-${number}`,
+      number,
+      startedAt: status === 'todo' ? null : daysFromNow(-7),
       board: board._id,
       team: core._id,
       title,
@@ -108,7 +114,9 @@ async function seed({ log = console.log } = {}) {
   const created = [];
   for (const row of sprintTasks) created.push(await Task.create(build(sprint, row)));  
   for (const row of reportTasks) created.push(await Task.create(build(report, row)));  
-  await Task.create({ board: (await Board.findOne({ team: other._id }))._id, team: other._id, title: 'Secret outsider task', createdBy: outsider._id });
+  await Task.create({ board: (await Board.findOne({ team: other._id }))._id, team: other._id, title: 'Secret outsider task', createdBy: outsider._id, key: `${other.key}-1`, number: 1 });
+  await Team.updateOne({ _id: core._id }, { $set: { taskCounter: number } });
+  await Team.updateOne({ _id: other._id }, { $set: { taskCounter: 1 } });
 
   // backdate completedAt so the "completed per day" chart has a history
   const done = created.filter((t) => t.status === 'done');

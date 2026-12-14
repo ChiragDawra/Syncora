@@ -5,6 +5,7 @@ const env = require('../config/env');
 const redis = require('../config/redis');
 const metrics = require('../utils/metrics');
 const stream = require('../realtime/stream');
+const ws = require('../realtime/ws');
 const { version } = require('../../package.json');
 
 const DB_STATES = ['disconnected', 'connected', 'connecting', 'disconnecting'];
@@ -39,7 +40,7 @@ exports.status = asyncHandler(async (_req, res) => {
     memoryMb: Math.round(mem.rss / 1048576),
     db,
     cache,
-    realtime: stream.stats(),
+    realtime: { ...stream.stats(), websockets: ws.stats().connections },
     requests: metrics.snapshot(),
     checkedAt: new Date(),
   });
