@@ -38,7 +38,7 @@ Error:
 
 ## 3. Error codes
 
-`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`, and for GitHub `VERIFICATION_REQUIRED` (409), `INVALID_SIGNATURE` (401), `GITHUB_NOT_CONNECTED`, `UNSUPPORTED_MEDIA_TYPE` (415), `GITHUB_UNREACHABLE` / `GITHUB_NOT_FOUND` / `GITHUB_ERROR` (502), and for GitHub sign-in `OAUTH_STATE_INVALID`, `GITHUB_OAUTH_FAILED`, `GITHUB_CANCELLED`, `GITHUB_ALREADY_LINKED` (409), `GITHUB_LINKED` (400, username comes from the linked account) and `PASSWORD_NOT_SET` (400). The sign-in codes reach the app as `?github_error=CODE` on `/login` or `/profile`, because those two routes are browser redirects.
+`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `ALREADY_INVITED` (409), `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`, and for GitHub `VERIFICATION_REQUIRED` (409), `INVALID_SIGNATURE` (401), `GITHUB_NOT_CONNECTED`, `UNSUPPORTED_MEDIA_TYPE` (415), `GITHUB_UNREACHABLE` / `GITHUB_NOT_FOUND` / `GITHUB_ERROR` (502), and for GitHub sign-in `OAUTH_STATE_INVALID`, `GITHUB_OAUTH_FAILED`, `GITHUB_CANCELLED`, `GITHUB_ALREADY_LINKED` (409), `GITHUB_LINKED` (400, username comes from the linked account) and `PASSWORD_NOT_SET` (400). The sign-in codes reach the app as `?github_error=CODE` on `/login` or `/profile`, because those two routes are browser redirects.
 
 ## 4. Endpoint summary
 
@@ -58,7 +58,7 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 10 | GET | `/teams/:teamId` | M | Team with populated members |
 | 11 | PATCH | `/teams/:teamId` | A | Edit name, description |
 | 12 | DELETE | `/teams/:teamId` | O | Delete team (cascade) |
-| 13 | POST | `/teams/:teamId/members` | A | Add member by email |
+| 13 | POST | `/teams/:teamId/members` | A | Add member by email, or by GitHub username (adds now, or leaves a pending invite) |
 | 14 | PATCH | `/teams/:teamId/members/:userId` | O | Change role (admin ↔ member) |
 | 15 | DELETE | `/teams/:teamId/members/:userId` | A or self | Remove member or leave |
 | 16 | GET | `/teams/:teamId/dashboard` | M | Workload, due soon, completed per day (aggregation, cached) |
@@ -112,6 +112,7 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 62 | POST | `/auth/github/link` | auth | 2-minute ticket URL for Connect GitHub |
 | 63 | DELETE | `/auth/github/link` | auth | Unlink GitHub (needs a password) |
 | 64 | GET | `/auth/github/repos` | auth | My GitHub repositories, for the repo picker |
+| 65 | DELETE | `/teams/:teamId/invites/:login` | A | Cancel a pending GitHub invite |
 
 Routes 37 and 38 are optional (P2). Routes 39 to 50 are the live product features and 51 to 58 the GitHub features (see DEMO.md).
 
@@ -151,7 +152,8 @@ Request: `{ "email": "...", "password": "..." }`. 200 same shape as register. Er
 
 **GET `/teams/:teamId`** → 200 `{ team }` with `members[].user` populated (`name`, `email`, `avatarUrl`).
 
-**POST `/teams/:teamId/members`** → `{ "email": "friend@example.com", "role": "member" }` (role optional, `member` or `admin`; only the owner may add an admin) → 201 `{ team }`. Errors: 404 user not found, 409 `ALREADY_MEMBER`, 403.
+**POST `/teams/:teamId/members`** → `{ "email": "friend@example.com", "role": "member" }` (role optional, `member` or `admin`; only the owner may add an admin) → 201 `{ team, invited: null }`. Errors: 404 user not found, 409 `ALREADY_MEMBER`, 403.
+Or `{ "githubLogin": "@new-dev", "role": "member" }` (send one of `email` or `githubLogin`; a leading `@` is dropped). If someone has already **signed in with GitHub** as that username they are added at once (`invited: null`). Otherwise the team keeps a pending invite in `team.githubInvites` and answers `invited: { login, role }`; the person joins automatically the first time they sign in with that GitHub account (the callback adds `joined=<n>` to the redirect). A username someone only typed on their profile never matches. Errors: 400 not a GitHub username, 409 `ALREADY_INVITED` / `ALREADY_MEMBER`, 403 (only the owner invites an admin).
 
 **PATCH `/teams/:teamId/members/:userId`** → `{ "role": "admin" }` → 200. Can't change the owner's role (400).
 

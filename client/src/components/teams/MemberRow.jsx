@@ -19,7 +19,10 @@ export default function MemberRow({ member, manage, onRoleChange, onRemove }) {
         <p className="truncate text-sm font-medium text-ink">
           {member.user.name} {isMe && <span className="text-xs font-normal text-slate-400">(you)</span>}
         </p>
-        <p className="truncate text-xs text-slate-500">{member.user.email}</p>
+        <p className="truncate text-xs text-slate-500">
+          {member.user.githubLogin && <span className="font-medium text-slate-600">@{member.user.githubLogin} · </span>}
+          {member.user.email}
+        </p>
       </div>
       {showRoleSelect ? (
         <select

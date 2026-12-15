@@ -150,6 +150,9 @@ Use this table in the report (chapter 7.2). Fill "Actual" and "Result" when you 
 | TC-84 | GitHub login | GET /auth/github/callback | no cookie, wrong cookie, changed state, bad code, Cancel | /login?github_error= OAUTH_STATE_INVALID ×3, GITHUB_OAUTH_FAILED, GITHUB_CANCELLED; no user made | | |
 | TC-85 | GitHub login | POST /auth/github/link + flow | logged-in user; second user, same GitHub | /profile?github=linked, no login token; second gets GITHUB_ALREADY_LINKED; ticket refused as a login token | | |
 | TC-86 | GitHub login | GET /auth/github/repos, DELETE /auth/github/link | linked user; GitHub-only user | repo list includes syncora-demo/app; unlink 200; GitHub-only unlink 400 PASSWORD_NOT_SET | | |
+| TC-87 | GitHub invites | POST /teams/:id/members `{ githubLogin }`, then GitHub sign-in | owner; GitHub user with no account | 201 `invited`; 409 `ALREADY_INVITED`; member 403; bad login 400; sign-in joins the team (`joined=1`), invite used up | | |
+| TC-88 | GitHub invites | POST /teams/:id/members | GitHub-linked user; hand-typed username | linked user added at once (admin role kept); hand-typed username becomes an invite, not a member; email still works; empty body 400 | | |
+| TC-89 | GitHub invites | DELETE /teams/:id/invites/:login | admin | admin can't invite an admin (403); cancel 200 then 404; cancelled invite isn't claimed | | |
 
 ## 4. Postman collection
 

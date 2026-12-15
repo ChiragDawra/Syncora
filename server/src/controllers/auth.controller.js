@@ -72,10 +72,11 @@ exports.githubCallback = async (req, res) => {
   if (q.error) return back(res, linking ? '/profile' : '/login', { github_error: q.error === 'access_denied' ? 'GITHUB_CANCELLED' : 'GITHUB_OAUTH_FAILED' });
   try {
     const result = await githubAuth.finish(req, { code: typeof q.code === 'string' ? q.code : '', state });
-    if (result.mode === 'link') return back(res, '/profile', { github: 'linked' });
+    const joined = (result.joined || []).length; // teams that had invited this GitHub username
+    if (result.mode === 'link') return back(res, '/profile', { github: 'linked', ...(joined ? { joined } : {}) });
     // the token goes in the #fragment: browsers never send fragments to servers, so it stays
     // out of access logs and Referer headers; the app reads it and clears the address bar
-    return res.redirect(302, `${env.clientUrl}/auth/github#token=${encodeURIComponent(result.token)}`);
+    return res.redirect(302, `${env.clientUrl}/auth/github#token=${encodeURIComponent(result.token)}${joined ? `&joined=${joined}` : ''}`);
   } catch (err) {
     if (!(err instanceof AppError)) logger.error('github callback failed', { err: err.message });
     return back(res, linking ? '/profile' : '/login', { github_error: err.code || 'GITHUB_OAUTH_FAILED' });

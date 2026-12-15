@@ -113,7 +113,7 @@ teamSchema.virtual('memberCount').get(function () { return this.members.length; 
 teamSchema.virtual('boards', { ref: 'Board', localField: '_id', foreignField: 'team' });
 ```
 
-Indexes: `{ 'members.user': 1 }` (multikey: "teams I belong to"), `{ owner: 1 }`.
+Indexes: `{ 'members.user': 1 }` (multikey: "teams I belong to"), `{ owner: 1 }`, `{ 'githubInvites.login': 1 }` (multikey: "invites for this GitHub username", read at GitHub sign-in).
 
 Invariant enforced in the service: exactly one member has role `owner`, and it equals `team.owner`.
 
@@ -269,6 +269,7 @@ Indexes: unique `{ board: 1, user: 1 }` (a heartbeat updates, never duplicates),
 | teams | `github.secret` | String | **`select: false`** and removed in `toJSON`; returned once by the connect call |
 | teams | `github.requireVerification` | Boolean | true = only GitHub can move a task to Done |
 | teams | `github.connectedAt` | Date | |
+| teams | `githubInvites[]` | embedded, max 50 | `{ login, role: member\|admin, invitedBy, createdAt }`: pending invites by GitHub username, removed when claimed at sign-in or cancelled |
 | tasks | `key`, `number` | String, Number | `SYN-12`; unique partial index `{ team: 1, key: 1 }` |
 | tasks | `startedAt` | Date | first time the task reached In progress (for hours to merge) |
 | tasks | `github.links[]` | embedded, max 30 | `{ type: pr\|commit, number, sha, headSha, url, title, author, state, merged, mergedAt, closes, branch, at }`; index `{ team: 1, 'github.links.headSha': 1 }` so a `check_run` webhook finds its task |

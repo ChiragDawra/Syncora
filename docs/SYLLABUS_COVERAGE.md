@@ -59,6 +59,7 @@ Legend: ✅ built in the CE-2 scope, 🟡 built if time allows (P1), 🔵 ETE ad
 | Proxy setup | Vite `server.proxy` for `/api` and `/uploads` | `vite.config.js` | ✅ |
 | Authentication flow | Register/login → token → `/auth/me` restore | `AuthContext.jsx`, DATA_FLOW.md §2 to 3 | ✅ |
 | OAuth sign-in (beyond CHO) | Sign in with GitHub: authorization code flow, signed `state` + HttpOnly cookie against login CSRF, code swapped server to server, token in the URL fragment; mock GitHub for laptops | `services/githubAuth.service.js`, `GithubCallbackPage.jsx`, DEMO.md §1c | ✅ |
+| Invite by GitHub username | Pending invite embedded in the team, claimed at GitHub sign-in; only a GitHub-proven username matches; multikey index on `githubInvites.login` | `services/team.service.js` (addMember, claimGithubInvites), `InviteForm.jsx`, `MembersPanel.jsx` | ✅ |
 | JWT storage | `localStorage` + Axios header; cookie alternative explained | `api/client.js`, SYSTEM_DESIGN.md §13 | ✅ |
 | Auth context | `AuthProvider` | `context/AuthContext.jsx` | ✅ |
 | Protected routes | `ProtectedRoute`, `GuestRoute` | `components/auth/` | ✅ |

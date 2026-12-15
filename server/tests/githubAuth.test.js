@@ -1,9 +1,9 @@
 // Sign in with GitHub against the mock GitHub (GITHUB_MOCK=true, no GITHUB_CLIENT_ID).
 // The code exchange is a real HTTP call from the app to its own /api/mock-github.
-const { api, auth, createUserAndToken, PASSWORD } = require('./helpers');
+const { api, auth, createUserAndToken, createTeamWithMembers, PASSWORD } = require('./helpers');
 const app = require('../src/app');
 const gh = require('../src/github/client');
-const { User } = require('../src/models');
+const { User, Activity } = require('../src/models');
 
 let server;
 beforeAll((done) => {
@@ -178,5 +178,92 @@ describe('Sign in with GitHub', () => {
     expect(refused.body.error.code).toBe('PASSWORD_NOT_SET');
     const none = await api().get('/api/auth/github/repos').set(auth(me.token));
     expect(none.body.data).toEqual([]); // nothing linked, nothing to list
+  });
+});
+
+describe('Collaborators join with GitHub', () => {
+  test('TC-87 an admin invites a GitHub username with no account; that person joins the team the first time they sign in with GitHub', async () => {
+    const { owner, member, team } = await createTeamWithMembers({ withBoard: false });
+    const url = `/api/teams/${team._id}/members`;
+
+    const res = await api().post(url).set(auth(owner.token)).send({ githubLogin: '@New-Dev' });
+    expect(res.status).toBe(201);
+    expect(res.body.data.invited).toEqual({ login: 'new-dev', role: 'member' }); // "@" dropped, lower-cased
+    expect(res.body.data.team.githubInvites).toEqual([expect.objectContaining({ login: 'new-dev', role: 'member' })]);
+
+    const again = await api().post(url).set(auth(owner.token)).send({ githubLogin: 'new-dev' });
+    expect(again.status).toBe(409);
+    expect(again.body.error.code).toBe('ALREADY_INVITED');
+    const notAdmin = await api().post(url).set(auth(member.token)).send({ githubLogin: 'someone' });
+    expect(notAdmin.status).toBe(403);
+    const bad = await api().post(url).set(auth(owner.token)).send({ githubLogin: 'not a login!' });
+    expect(bad.status).toBe(400);
+    expect(bad.body.error.details[0].field).toBe('githubLogin');
+
+    const signedIn = await signIn('new-dev');
+    expect(new URLSearchParams(signedIn.location.hash.slice(1)).get('joined')).toBe('1');
+    const view = await api().get(`/api/teams/${team._id}`).set(auth(signedIn.token));
+    expect(view.status).toBe(200);
+    expect(view.body.data.team.myRole).toBe('member');
+    expect(view.body.data.team.githubInvites).toEqual([]); // the invite is used up
+    expect(view.body.data.team.members.find((m) => m.user.githubLogin === 'new-dev')).toBeTruthy();
+    const log = await Activity.findOne({ team: team._id, action: 'member.added', 'meta.via': 'github_invite' });
+    expect(log.meta.login).toBe('new-dev');
+
+    const later = await signIn('new-dev'); // signing in again joins nothing new
+    expect(new URLSearchParams(later.location.hash.slice(1)).get('joined')).toBeNull();
+  });
+
+  test('TC-88 a GitHub username that already signed in is added at once; a hand-typed username is never trusted', async () => {
+    const { owner, team } = await createTeamWithMembers({ withBoard: false });
+    const url = `/api/teams/${team._id}/members`;
+    const dev = await signIn('new-dev'); // has a Syncora account through GitHub
+
+    const added = await api().post(url).set(auth(owner.token)).send({ githubLogin: 'new-dev', role: 'admin' });
+    expect(added.status).toBe(201);
+    expect(added.body.data.invited).toBeNull();
+    const view = await api().get(`/api/teams/${team._id}`).set(auth(dev.token));
+    expect(view.body.data.team.myRole).toBe('admin');
+    const dup = await api().post(url).set(auth(owner.token)).send({ githubLogin: 'new-dev' });
+    expect(dup.status).toBe(409);
+    expect(dup.body.error.code).toBe('ALREADY_MEMBER');
+
+    // someone types "chahat-demo" as their username without signing in with GitHub: not matched
+    const typed = await createUserAndToken('typer@t.dev', 'Typer');
+    await api().patch('/api/auth/me').set(auth(typed.token)).send({ githubLogin: 'chahat-demo' });
+    const invite = await api().post(url).set(auth(owner.token)).send({ githubLogin: 'chahat-demo' });
+    expect(invite.status).toBe(201);
+    expect(invite.body.data.invited).toEqual({ login: 'chahat-demo', role: 'member' });
+    const typerView = await api().get(`/api/teams/${team._id}`).set(auth(typed.token));
+    expect(typerView.status).toBe(403);
+
+    // email still works the old way
+    await createUserAndToken('later@t.dev', 'Later');
+    const byEmail = await api().post(url).set(auth(owner.token)).send({ email: 'later@t.dev' });
+    expect(byEmail.status).toBe(201);
+    expect(byEmail.body.data.invited).toBeNull();
+    const neither = await api().post(url).set(auth(owner.token)).send({});
+    expect(neither.status).toBe(400);
+  });
+
+  test('TC-89 only the owner invites an admin; a cancelled invite is not claimed', async () => {
+    const { owner, admin, team } = await createTeamWithMembers({ withBoard: false });
+    const url = `/api/teams/${team._id}/members`;
+
+    const asAdmin = await api().post(url).set(auth(admin.token)).send({ githubLogin: 'new-dev', role: 'admin' });
+    expect(asAdmin.status).toBe(403);
+    const ok = await api().post(url).set(auth(admin.token)).send({ githubLogin: 'new-dev' });
+    expect(ok.status).toBe(201);
+
+    const cancel = await api().delete(`/api/teams/${team._id}/invites/new-dev`).set(auth(admin.token));
+    expect(cancel.status).toBe(200);
+    expect(cancel.body.data.team.githubInvites).toEqual([]);
+    const twice = await api().delete(`/api/teams/${team._id}/invites/new-dev`).set(auth(owner.token));
+    expect(twice.status).toBe(404);
+
+    const dev = await signIn('new-dev');
+    expect(new URLSearchParams(dev.location.hash.slice(1)).get('joined')).toBeNull();
+    const view = await api().get(`/api/teams/${team._id}`).set(auth(dev.token));
+    expect(view.status).toBe(403);
   });
 });

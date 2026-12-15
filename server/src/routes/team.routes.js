@@ -25,6 +25,7 @@ router.patch('/:teamId', loadTeam, requireTeamRole(...ADMINS), validate(tv.updat
 router.delete('/:teamId', loadTeam, requireTeamRole(OWNER), team.remove);
 
 router.post('/:teamId/members', loadTeam, requireTeamRole(...ADMINS), validate(tv.addMemberRules), team.addMember);
+router.delete('/:teamId/invites/:login', loadTeam, requireTeamRole(...ADMINS), validate(tv.inviteParamRules), team.cancelInvite); // unit 7: GitHub invites
 router.patch('/:teamId/members/:userId', loadTeam, requireTeamRole(OWNER), validate(tv.changeRoleRules), team.changeRole);
 // any member may call this (to leave); the service decides who may remove whom
 router.delete('/:teamId/members/:userId', loadTeam, requireTeamRole(), validate(tv.memberParamRules), team.removeMember);

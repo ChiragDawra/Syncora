@@ -14,6 +14,18 @@ const memberSchema = new Schema(
   { _id: false }
 );
 
+// A GitHub invite (unit 7): the team adds @login before that person has an account; they join
+// automatically the first time they sign in with that GitHub account
+const inviteSchema = new Schema(
+  {
+    login: { type: String, required: true, lowercase: true, trim: true, match: [/^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/, 'Not a GitHub username'] },
+    role: { type: String, enum: ['member', 'admin'], default: 'member' },
+    invitedBy: { type: Schema.Types.ObjectId, ref: 'User' },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const teamSchema = new Schema(
   {
     name: { type: String, required: [true, 'Team name is required'], trim: true, minlength: 2, maxlength: 60 },
@@ -22,6 +34,11 @@ const teamSchema = new Schema(
     members: {
       type: [memberSchema],
       validate: [(arr) => arr.length <= 50, 'A team can have at most 50 members'],
+    },
+    githubInvites: {
+      type: [inviteSchema],
+      default: [],
+      validate: [(arr) => arr.length <= 50, 'A team can have at most 50 pending invites'],
     },
     // Task keys: every task gets "<key>-<n>" (SYN-12), so a commit or PR can name it
     key: { type: String, uppercase: true, trim: true, match: [/^[A-Z][A-Z0-9]{1,5}$/, 'Key is 2-6 letters or digits'] },
@@ -62,6 +79,7 @@ teamSchema.pre('validate', function setKey() {
 // multikey index: "teams I belong to"
 teamSchema.index({ 'members.user': 1 });
 teamSchema.index({ owner: 1 });
+teamSchema.index({ 'githubInvites.login': 1 }); // multikey: find a person's invites when they sign in with GitHub
 
 // Instance method: my role in this team, or null if not a member
 teamSchema.methods.getRole = function getRole(userId) {

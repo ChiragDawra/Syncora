@@ -6,22 +6,30 @@ import Input from '../common/Input';
 import Select from '../common/Select';
 import Button from '../common/Button';
 
+const GITHUB_LOGIN = /^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){0,38}$/i;
+
 export default function InviteForm() {
   const { team, can, refetchTeam } = useTeam();
-  const [email, setEmail] = useState('');
+  const [value, setValue] = useState('');
   const [role, setRole] = useState('member');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
 
+  // one box: an email adds a Syncora user now; a GitHub username adds them now if they have
+  // signed in with GitHub, or leaves an invite they claim the first time they do
   const onSubmit = async (e) => {
     e.preventDefault();
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setError('Enter a valid email');
+    const text = value.trim();
+    const isEmail = /^[^@\s]+@\S+\.\S+$/.test(text);
+    const login = text.replace(/^@/, '');
+    if (!isEmail && !GITHUB_LOGIN.test(login)) return setError('Enter an email or a GitHub username');
     setSaving(true);
     setError('');
     try {
-      await addMember(team._id, { email: email.trim(), role });
-      toast.success(`${email.trim()} added`);
-      setEmail('');
+      const res = await addMember(team._id, isEmail ? { email: text, role } : { githubLogin: login, role });
+      if (res.data.invited) toast.success(`Invited @${res.data.invited.login}. They join when they sign in with GitHub.`);
+      else toast.success(`${isEmail ? text : `@${login}`} added`);
+      setValue('');
       setRole('member');
       refetchTeam({ silent: true });
     } catch (err) {
@@ -38,11 +46,12 @@ export default function InviteForm() {
         <Input
           className="flex-1"
           name="invite-email"
-          type="email"
-          aria-label="Teammate email"
-          placeholder="teammate@example.com"
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          type="text"
+          autoComplete="off"
+          aria-label="Teammate email or GitHub username"
+          placeholder="teammate@example.com or @github-user"
+          value={value}
+          onChange={(e) => setValue(e.target.value)}
           error={error}
         />
         {can('member:addAdmin') && (
@@ -61,7 +70,7 @@ export default function InviteForm() {
           Add
         </Button>
       </div>
-      <p className="text-xs text-slate-500">They need a Syncora account with this email first.</p>
+      <p className="text-xs text-slate-500">An email needs a Syncora account. A GitHub username works even before they sign up: they join the first time they sign in with GitHub.</p>
     </form>
   );
 }

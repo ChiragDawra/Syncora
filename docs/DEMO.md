@@ -84,8 +84,9 @@ Branch `feat/github-login` only. With `npm run dev:memory` and no `GITHUB_CLIENT
 | 1 | Log out, press **Continue with GitHub** | A GitHub-style page: "Authorize Syncora", four accounts | "This is the OAuth authorization code flow. The browser goes to GitHub with our client id, the scopes we want and a signed `state`." |
 | 2 | Pick **@chiragdawra** | Back in Syncora as Chirag Dawra, toast "Signed in with GitHub as @chiragdawra" | "GitHub sent the browser back with a one-time code. The server swapped it for a token, server to server with the client secret, read the GitHub id and verified email, and found the existing account with that email." |
 | 3 | Profile | **GitHub account: Linked to @chiragdawra**; the username box is locked | "Now the username is proven, not typed, so contribution stats can't be claimed by someone else." |
-| 4 | Log out, Continue with GitHub, pick **@new-dev** | A brand new account, no teams yet | "No account had that GitHub id or email, so one was made. It has no password: it can only sign in with GitHub." |
-| 5 | As the owner, open a team with no repository → Dashboard | "Which repository is this team working on?" with a list of the owner's repos | "The dashboard asks for the repo so GitHub can keep the board honest." |
+| 4 | Still as Chirag: team **Settings → Members**, type `@new-dev` in the add box, press Add | Toast "Invited @new-dev"; a "Waiting to sign in with GitHub" row | "@new-dev has no Syncora account yet, so the team stores a pending invite for that GitHub username." |
+| 5 | Log out, Continue with GitHub, pick **@new-dev** | A brand new account, toast "You joined a team that invited @new-dev", the team is already in the list | "No account had that GitHub id or email, so one was made with no password. Right after sign-in the server looked up invites for this GitHub username and added them to the team. The invite only matches a username GitHub proved, never one someone typed." |
+| 6 | As the owner, open a team with no repository → Dashboard | "Which repository is this team working on?" with a list of the owner's repos | "The dashboard asks for the repo so GitHub can keep the board honest." |
 
 Email and password login still works for every account.
 

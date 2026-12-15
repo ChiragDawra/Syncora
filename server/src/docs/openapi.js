@@ -87,7 +87,8 @@ const spec = {
       patch: op('Teams', 'Rename or describe the team (owner, admin)', { params: [idParam('teamId')], body: json(obj({ name: str(), description: str() })), errors: [400, 401, 403, 404] }),
       delete: op('Teams', 'Delete the team and everything in it (owner)', { params: [idParam('teamId')], errors: [401, 403, 404] }),
     },
-    '/teams/{teamId}/members': { post: op('Teams', 'Add a registered user by email (owner, admin)', { params: [idParam('teamId')], body: json(obj({ email: str(), role: str({ enum: ['member', 'admin'] }) }, ['email'])), errors: [400, 401, 403, 404, 409] }) },
+    '/teams/{teamId}/members': { post: op('Teams', 'Add a user by email, or by GitHub username (added now, or a pending invite claimed at GitHub sign-in) (owner, admin)', { params: [idParam('teamId')], body: json(obj({ email: str(), githubLogin: str(), role: str({ enum: ['member', 'admin'] }) })), errors: [400, 401, 403, 404, 409] }) },
+    '/teams/{teamId}/invites/{login}': { delete: op('Teams', 'Cancel a pending GitHub invite (owner, admin)', { params: [idParam('teamId'), { name: 'login', in: 'path', required: true, schema: { type: 'string' } }], errors: [400, 401, 403, 404] }) },
     '/teams/{teamId}/members/{userId}': {
       patch: op('Teams', "Change a member's role (owner)", { params: [idParam('teamId'), idParam('userId')], body: json(obj({ role: str({ enum: ['member', 'admin'] }) }, ['role'])), errors: [400, 401, 403, 404] }),
       delete: op('Teams', 'Remove a member, or leave when it is me', { params: [idParam('teamId'), idParam('userId')], errors: [400, 401, 403, 404] }),

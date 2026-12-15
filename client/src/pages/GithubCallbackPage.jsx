@@ -15,7 +15,9 @@ export default function GithubCallbackPage() {
   useEffect(() => {
     if (done.current) return; // React StrictMode runs effects twice in development
     done.current = true;
-    const token = new URLSearchParams(window.location.hash.slice(1)).get('token');
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    const token = hash.get('token');
+    const joined = Number(hash.get('joined')) || 0; // teams that had invited this GitHub username
     window.history.replaceState(null, '', window.location.pathname);
     if (!token) {
       navigate('/login?github_error=GITHUB_OAUTH_FAILED', { replace: true });
@@ -26,6 +28,7 @@ export default function GithubCallbackPage() {
       .then((res) => {
         saveSession(res.data.user, token);
         toast.success(`Signed in with GitHub as @${res.data.user.githubLogin}`);
+        if (joined) toast.success(`You joined ${joined === 1 ? 'a team that' : `${joined} teams that`} invited @${res.data.user.githubLogin}`);
         navigate('/teams', { replace: true });
       })
       .catch(() => {

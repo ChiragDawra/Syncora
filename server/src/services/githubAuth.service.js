@@ -12,6 +12,7 @@ const AppError = require('../utils/AppError');
 const gh = require('../github/client');
 const { signToken, signOauthState, verifyOauthState, verifyLinkTicket } = require('../utils/token');
 const logger = require('../utils/logger');
+const teamService = require('./team.service');
 
 const SCOPES = 'read:user user:email';
 const COOKIE = 'syncora_gh_oauth';
@@ -101,6 +102,16 @@ const displayName = (p) => {
 };
 
 /** Step 3: code -> GitHub profile -> Syncora user. Returns { mode, user, token? } */
+// Teams that invited this GitHub username: join them now. A failure here never blocks sign-in.
+async function joinInvitedTeams(user) {
+  try {
+    return await teamService.claimGithubInvites(user);
+  } catch (err) {
+    logger.warn('github invites could not be claimed', { user: String(user._id), err: err.message });
+    return [];
+  }
+}
+
 async function finish(req, { code, state }) {
   if (!enabled()) throw new AppError('Sign in with GitHub is not set up on this server', 404, 'NOT_FOUND');
   let payload;
@@ -139,7 +150,7 @@ async function finish(req, { code, state }) {
     }
     await applyGithub(user, profile);
     logger.info('github linked', { user: String(user._id), login: profile.login });
-    return { mode: 'link', user };
+    return { mode: 'link', user, joined: await joinInvitedTeams(user) };
   }
 
   // Sign in: same GitHub id -> that account; else the same verified email -> link it; else new account
@@ -156,7 +167,7 @@ async function finish(req, { code, state }) {
     user = await User.create({ name: displayName(profile), email, githubId: profile.id, githubLogin: profile.login, githubLinkedAt: new Date(), avatarUrl: profile.avatarUrl });
     await claimLogin(user._id, profile.login);
   }
-  return { mode: 'login', user, token: signToken(user._id) };
+  return { mode: 'login', user, token: signToken(user._id), joined: await joinInvitedTeams(user) };
 }
 
 /** Remove the GitHub link. Only if the account has a password, or it couldn't log in again. */

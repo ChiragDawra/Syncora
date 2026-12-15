@@ -79,9 +79,11 @@ function GithubAccountCard() {
     const error = params.get('github_error');
     if (!linked && !error) return;
     if (linked) {
+      const joined = Number(params.get('joined')) || 0; // teams that had invited this GitHub username
       getMe().then((res) => {
         updateUser(res.data.user);
         toast.success(`GitHub linked as @${res.data.user.githubLogin}`);
+        if (joined) toast.success(`You joined ${joined === 1 ? 'a team that' : `${joined} teams that`} invited you on GitHub`);
       });
     } else {
       toast.error(githubErrorText(error));
