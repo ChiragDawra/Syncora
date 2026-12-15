@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import useAuth from '../hooks/useAuth';
 import AuthShell from '../components/auth/AuthShell';
+import GithubButton from '../components/auth/GithubButton';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
 import { fieldErrors } from '../utils/format';
@@ -88,6 +89,7 @@ export default function RegisterPage() {
           Create account
         </Button>
       </form>
+      <GithubButton />
     </AuthShell>
   );
 }

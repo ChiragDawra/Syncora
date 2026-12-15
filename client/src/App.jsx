@@ -17,6 +17,7 @@ import MyTasksPage from './pages/MyTasksPage';
 import ProfilePage from './pages/ProfilePage';
 import NotFoundPage from './pages/NotFoundPage';
 import StatusPage from './pages/StatusPage';
+import GithubCallbackPage from './pages/GithubCallbackPage';
 
 export default function App() {
   return (
@@ -24,6 +25,7 @@ export default function App() {
       <Route path="/login" element={<GuestRoute><LoginPage /></GuestRoute>} />
       <Route path="/status" element={<StatusPage />} /> {/* public, works logged out */}
       <Route path="/register" element={<GuestRoute><RegisterPage /></GuestRoute>} />
+      <Route path="/auth/github" element={<GithubCallbackPage />} /> {/* GitHub sign-in comes back here */}
 
       {/* nested layout route: everything inside needs a login and shares the navbar */}
       <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>

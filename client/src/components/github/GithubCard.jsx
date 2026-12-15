@@ -7,6 +7,8 @@ import Button from '../common/Button';
 import Icon from '../common/Icon';
 import ConfirmDialog from '../common/ConfirmDialog';
 import { fieldErrors } from '../../utils/format';
+import useAuth from '../../hooks/useAuth';
+import { getMyRepos } from '../../api/auth';
 
 const REPO = /^[\w.-]+\/[\w.-]+$/;
 
@@ -35,8 +37,11 @@ function CopyRow({ label, value, mono = true }) {
 }
 
 // Team settings: connect a GitHub repository so merged PRs close tasks and checks verify them
-export default function GithubCard({ teamId, canManage, onChanged }) {
+export default function GithubCard({ teamId, canManage, onChanged, title = 'GitHub', intro }) {
   const { data, loading, refetch } = useFetch((cfg) => getGithub(teamId, cfg), [teamId]);
+  const { user } = useAuth();
+  // repo picker: the admin's own GitHub repositories as suggestions (typing any owner/name still works)
+  const { data: myRepos } = useFetch((cfg) => (canManage && user?.githubLogin ? getMyRepos(cfg) : Promise.resolve({ data: [] })), [canManage, user?.githubLogin]);
   const gh = data?.github;
   const [repo, setRepo] = useState('');
   const [requireVerification, setRequireVerification] = useState(false);
@@ -84,10 +89,11 @@ export default function GithubCard({ teamId, canManage, onChanged }) {
     <section className="space-y-4 rounded-2xl border border-line bg-white p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-sm font-semibold text-slate-900">
-          <Icon name="gitMerge" className="h-4 w-4" /> GitHub
+          <Icon name="gitMerge" className="h-4 w-4" /> {title}
         </h2>
         {gh?.connected && <span className="text-xs font-medium text-emerald-700">Connected to {gh.repo}</span>}
       </div>
+      {intro}
       <p className="text-sm text-slate-600">
         Tasks get keys like <span className="font-mono">{gh?.key || 'SYN'}-12</span>. A merged pull request that says{' '}
         <span className="font-mono">closes {gh?.key || 'SYN'}-12</span> marks that task done once its checks pass.
@@ -95,7 +101,23 @@ export default function GithubCard({ teamId, canManage, onChanged }) {
 
       {canManage ? (
         <>
-          <Input label="Repository" name="repo" placeholder="owner/name" value={repo} onChange={(e) => setRepo(e.target.value)} error={error} />
+          <Input
+            label="Repository"
+            name="repo"
+            placeholder="owner/name"
+            list={`repos-${teamId}`}
+            value={repo}
+            onChange={(e) => setRepo(e.target.value)}
+            error={error}
+            hint={myRepos?.length ? `Pick one of @${user.githubLogin}'s repositories or type any owner/name` : undefined}
+          />
+          <datalist id={`repos-${teamId}`}>
+            {(myRepos || []).map((r) => (
+              <option key={r.fullName} value={r.fullName}>
+                {r.description}
+              </option>
+            ))}
+          </datalist>
           <label className="flex items-start gap-2 text-sm text-slate-700">
             <input type="checkbox" className="mt-0.5" checked={requireVerification} onChange={(e) => setRequireVerification(e.target.checked)} />
             <span>

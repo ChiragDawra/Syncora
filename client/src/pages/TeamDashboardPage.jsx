@@ -5,6 +5,7 @@ import { getDashboard } from '../api/teams';
 import { getContributors } from '../api/github';
 import LiveFeed from '../components/dashboard/LiveFeed';
 import ContributorsTable from '../components/dashboard/ContributorsTable';
+import RepoPrompt from '../components/dashboard/RepoPrompt';
 import StatTile from '../components/dashboard/StatTile';
 import WorkloadTable from '../components/dashboard/WorkloadTable';
 import DueSoonList from '../components/dashboard/DueSoonList';
@@ -36,7 +37,7 @@ function Contributors({ teamId }) {
 }
 
 export default function TeamDashboardPage() {
-  const { team } = useTeam();
+  const { team, can, refetchTeam } = useTeam();
   const { data, loading, error, refetch } = useFetch((cfg) => getDashboard(team._id, cfg), [team._id]);
   // numbers update live when anyone in the team changes a task
   useLiveRefetch((e) => e.team === team._id && e.type.startsWith('task.'), () => refetch({ silent: true }), { delay: 1200, includeMine: true });
@@ -71,6 +72,7 @@ export default function TeamDashboardPage() {
           </Button>
         </div>
       </div>
+      <RepoPrompt teamId={team._id} canManage={can('team:update')} onChanged={() => refetchTeam({ silent: true })} />
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         <StatTile label="Total tasks" value={totals.total} icon="list" />
         <StatTile label="Open" value={totals.open} tone="text-indigo-700" icon="clock" iconTone="bg-indigo-50 text-indigo-600" />

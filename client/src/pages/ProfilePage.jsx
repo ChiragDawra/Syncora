@@ -1,9 +1,10 @@
-import { useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import useAuth from '../hooks/useAuth';
 import useUpload from '../hooks/useUpload';
-import { changePassword, updateMe, uploadAvatar } from '../api/auth';
+import { changePassword, getGithubConfig, getGithubLinkUrl, getMe, githubErrorText, githubStartUrl, unlinkGithub, updateMe, uploadAvatar } from '../api/auth';
+import { GithubMark } from '../components/auth/GithubButton';
 import Avatar from '../components/common/Avatar';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
@@ -58,6 +59,85 @@ function DemoResetCard() {
         message="Everyone is logged out and the database goes back to the seed data."
         confirmLabel="Reset"
         onConfirm={onReset}
+        onClose={() => setConfirming(false)}
+      />
+    </Card>
+  );
+}
+
+// Connect GitHub (real sign-in proves the username) or unlink it
+function GithubAccountCard() {
+  const { user, updateUser } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const { data: cfg } = useFetch((c) => getGithubConfig(c), []);
+  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+
+  // back from GitHub: show the result once, then tidy the address bar
+  useEffect(() => {
+    const linked = params.get('github') === 'linked';
+    const error = params.get('github_error');
+    if (!linked && !error) return;
+    if (linked) {
+      getMe().then((res) => {
+        updateUser(res.data.user);
+        toast.success(`GitHub linked as @${res.data.user.githubLogin}`);
+      });
+    } else {
+      toast.error(githubErrorText(error));
+    }
+    setParams({}, { replace: true });
+  }, [params, setParams, updateUser]);
+
+  if (!cfg?.enabled && !user.githubId) return null;
+
+  const connect = async () => {
+    setBusy(true);
+    try {
+      const res = await getGithubLinkUrl();
+      window.location.assign(githubStartUrl(res.data.url)); // full page: off to GitHub and back
+    } catch (err) {
+      toast.error(err.message);
+      setBusy(false);
+    }
+  };
+
+  const unlink = async () => {
+    try {
+      const res = await unlinkGithub();
+      updateUser(res.data.user);
+      toast.success('GitHub unlinked');
+    } catch (err) {
+      toast.error(err.code === 'PASSWORD_NOT_SET' ? 'This account only signs in with GitHub, so it has to stay linked.' : err.message);
+    }
+  };
+
+  return (
+    <Card title="GitHub account">
+      {user.githubId ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="flex items-center gap-2 text-sm text-slate-700">
+            <GithubMark className="h-4 w-4 text-slate-900" />
+            Linked to <b>@{user.githubLogin}</b>. You can sign in with GitHub, and your pull requests count on team stats.
+          </p>
+          <Button variant="secondary" size="sm" onClick={() => setConfirming(true)}>
+            Unlink
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-slate-600">Connect GitHub to sign in with it and prove which pull requests are yours.</p>
+          <Button size="sm" loading={busy} onClick={connect}>
+            Connect GitHub
+          </Button>
+        </div>
+      )}
+      <ConfirmDialog
+        open={confirming}
+        title="Unlink GitHub?"
+        message="You'll sign in with your email and password only, and your GitHub username is cleared."
+        confirmLabel="Unlink"
+        onConfirm={unlink}
         onClose={() => setConfirming(false)}
       />
     </Card>
@@ -177,7 +257,8 @@ export default function ProfilePage() {
             value={githubLogin}
             onChange={(e) => setGithubLogin(e.target.value)}
             error={loginError}
-            hint="Your pull requests and commits are credited to you on the team's stats"
+            disabled={Boolean(user.githubId)}
+            hint={user.githubId ? 'Set by your linked GitHub account' : "Your pull requests and commits are credited to you on the team's stats"}
             maxLength={40}
           />
           <div className="flex justify-end">
@@ -187,6 +268,8 @@ export default function ProfilePage() {
           </div>
         </form>
       </Card>
+
+      <GithubAccountCard />
 
       <Card title="Change password">
         <form onSubmit={savePassword} noValidate className="space-y-4">

@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-do
 import toast from 'react-hot-toast';
 import useAuth from '../hooks/useAuth';
 import AuthShell from '../components/auth/AuthShell';
+import GithubButton from '../components/auth/GithubButton';
+import { githubErrorText } from '../api/auth';
 import Input from '../components/common/Input';
 import Button from '../components/common/Button';
 import { fieldErrors } from '../utils/format';
@@ -79,6 +81,11 @@ export default function LoginPage() {
         </>
       }
     >
+      {params.get('github_error') && (
+        <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+          {githubErrorText(params.get('github_error'))}
+        </p>
+      )}
       {params.get('expired') && <p className="mb-4 rounded-lg bg-amber-50 p-3 text-sm text-amber-800">Session expired, please log in again.</p>}
       {formError && (
         <p role="alert" className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700">
@@ -92,6 +99,7 @@ export default function LoginPage() {
           Log in
         </Button>
       </form>
+      <GithubButton />
       {demo?.enabled ? (
         <div className="mt-6 border-t border-line pt-5">
           <p className="mb-3 text-center text-xs font-medium text-slate-500">Try the demo: log in as</p>
