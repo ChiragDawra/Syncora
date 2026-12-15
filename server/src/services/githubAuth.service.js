@@ -5,6 +5,7 @@
 //      person's GitHub id, username and verified email, then log them in or link the account
 // The GitHub token is used once and never stored. Unit 7 (auth flow) and 8 (third-party APIs).
 const crypto = require('crypto');
+const mongoose = require('mongoose');
 const env = require('../config/env');
 const { User } = require('../models');
 const AppError = require('../utils/AppError');
@@ -77,7 +78,11 @@ function pickEmail(emails, fallback) {
 // Someone who proved they own a GitHub username keeps it: the same username typed by hand on
 // another account is cleared, so contribution stats can't be claimed by the wrong person
 async function claimLogin(userId, login) {
-  await User.updateMany({ _id: { $ne: userId }, githubLogin: login, githubId: { $exists: false } }, { $set: { githubLogin: '' } });
+  // operators built here, not from the request, so they're marked trusted (sanitizeFilter is on)
+  await User.updateMany(
+    { _id: mongoose.trusted({ $ne: userId }), githubLogin: login, githubId: mongoose.trusted({ $exists: false }) },
+    { $set: { githubLogin: '' } }
+  );
 }
 
 async function applyGithub(user, profile) {
