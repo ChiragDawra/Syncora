@@ -38,7 +38,7 @@ Error:
 
 ## 3. Error codes
 
-`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`, and for GitHub `VERIFICATION_REQUIRED` (409), `INVALID_SIGNATURE` (401), `GITHUB_NOT_CONNECTED`, `UNSUPPORTED_MEDIA_TYPE` (415), `GITHUB_UNREACHABLE` / `GITHUB_NOT_FOUND` / `GITHUB_ERROR` (502).
+`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`, and for GitHub `VERIFICATION_REQUIRED` (409), `INVALID_SIGNATURE` (401), `GITHUB_NOT_CONNECTED`, `UNSUPPORTED_MEDIA_TYPE` (415), `GITHUB_UNREACHABLE` / `GITHUB_NOT_FOUND` / `GITHUB_ERROR` (502), and for GitHub sign-in `OAUTH_STATE_INVALID`, `GITHUB_OAUTH_FAILED`, `GITHUB_CANCELLED`, `GITHUB_ALREADY_LINKED` (409), `GITHUB_LINKED` (400, username comes from the linked account) and `PASSWORD_NOT_SET` (400). The sign-in codes reach the app as `?github_error=CODE` on `/login` or `/profile`, because those two routes are browser redirects.
 
 ## 4. Endpoint summary
 
@@ -106,6 +106,12 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 56 | POST | `/tasks/:taskId/github/verify` | M | Ask GitHub now whether the task's PR or commit is merged with passing checks |
 | 57 | POST | `/github/webhook/:teamId` | GitHub signature | Webhook receiver (`pull_request`, `push`, `check_run`, `check_suite`, `ping`) |
 | 58 | GET | `/mock-github/...` | any, mock mode only | Pretend GitHub REST API for demos and tests (not mounted in production) |
+| 59 | GET | `/auth/github/config` | any | `{ enabled, mock }`: show "Continue with GitHub"? |
+| 60 | GET | `/auth/github` | any | Start Sign in with GitHub (302); `?link=<ticket>` connects GitHub to the logged-in account |
+| 61 | GET | `/auth/github/callback` | any (state + cookie) | GitHub's redirect back; logs in or links, then 302 to the app |
+| 62 | POST | `/auth/github/link` | auth | 2-minute ticket URL for Connect GitHub |
+| 63 | DELETE | `/auth/github/link` | auth | Unlink GitHub (needs a password) |
+| 64 | GET | `/auth/github/repos` | auth | My GitHub repositories, for the repo picker |
 
 Routes 37 and 38 are optional (P2). Routes 39 to 50 are the live product features and 51 to 58 the GitHub features (see DEMO.md).
 
@@ -266,6 +272,25 @@ Rules: a PR title, body, branch or commit message containing `close(s|d)`, `fix(
 **GET `/teams/:teamId/github/contributors`** → `[ { user{_id,name,avatarUrl}|null, githubLogin, tasksDone, tasksVerified, prsMerged, commits, avgHoursToMerge } ]`, `meta.repo`.
 
 Config: `GITHUB_MOCK=true` (dev and tests) points the client at the in-app mock; otherwise `GITHUB_API_URL` (default `https://api.github.com`) with optional `GITHUB_TOKEN`.
+
+### 5.7c Sign in with GitHub (branch `feat/github-login`)
+
+On when `GITHUB_CLIENT_ID` is set, or in mock mode (`GITHUB_MOCK=true` and no client id).
+
+**GET `/auth/github`** → 302 to `https://github.com/login/oauth/authorize?client_id&redirect_uri&scope=read:user user:email&state`, with `Set-Cookie: syncora_gh_oauth=<nonce>; Path=/api/auth/github; HttpOnly; SameSite=Lax; Max-Age=600` (plus `Secure` in production). `state` is a signed JWT `{ typ: 'oauth_state', nonce, link? }` valid 10 minutes.
+
+**GET `/auth/github/callback?code&state`** → clears the cookie, then:
+- login: 302 to `<CLIENT_URL>/auth/github#token=<jwt>`; the app reads the fragment, clears it and calls `/auth/me`
+- link: 302 to `<CLIENT_URL>/profile?github=linked`
+- any problem: 302 to `/login` (or `/profile` when linking) with `?github_error=CODE`
+
+Matching: GitHub id → that account; else the primary verified email → that account (and it's linked); else a new account with no password (email `id+login@users.noreply.github.com` if GitHub shares none). The same username typed by hand on another account is cleared. The GitHub token is used once and never stored.
+
+**POST `/auth/github/link`** → 200 `{ url: "/auth/github?link=<ticket>" }` (prefix with the API base). The ticket is a JWT `{ typ: 'github_link' }` valid 2 minutes; `protect` refuses it as a login token.
+
+**DELETE `/auth/github/link`** → 200 `{ user }`. 400 `PASSWORD_NOT_SET` for an account that only signs in with GitHub.
+
+**GET `/auth/github/repos`** → 200 `[{ fullName, description, private, pushedAt }]` from `GET /users/{githubLogin}/repos?sort=pushed`; `[]` when no username is set.
 
 ### 5.8 Notifications
 

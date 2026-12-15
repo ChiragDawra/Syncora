@@ -144,6 +144,12 @@ Use this table in the report (chapter 7.2). Fill "Actual" and "Result" when you 
 | TC-78 | WebSocket | team event | member and outsider connected | only the member receives it | | |
 | TC-79 | WebSocket | ping frame, `{"type":"ping"}`, close | | pong frame, pong message, close frame | | |
 | TC-80 | WebSocket | unmasked client frame | | close 1002 | | |
+| TC-81 | GitHub login | GET /auth/github/config, GET /auth/github | mock mode | enabled + mock; 302 to authorize with client id, scopes, signed state; HttpOnly SameSite=Lax cookie; mock refuses a foreign callback URL | | |
+| TC-82 | GitHub login | full flow | new GitHub user, twice | new account without a password, same account the second time; password login 401; change password 400 PASSWORD_NOT_SET | | |
+| TC-83 | GitHub login | full flow | GitHub email matches an account; another account typed the same username | existing account linked; other account's username cleared; email login still 200; renaming the linked username 400 GITHUB_LINKED | | |
+| TC-84 | GitHub login | GET /auth/github/callback | no cookie, wrong cookie, changed state, bad code, Cancel | /login?github_error= OAUTH_STATE_INVALID ×3, GITHUB_OAUTH_FAILED, GITHUB_CANCELLED; no user made | | |
+| TC-85 | GitHub login | POST /auth/github/link + flow | logged-in user; second user, same GitHub | /profile?github=linked, no login token; second gets GITHUB_ALREADY_LINKED; ticket refused as a login token | | |
+| TC-86 | GitHub login | GET /auth/github/repos, DELETE /auth/github/link | linked user; GitHub-only user | repo list includes syncora-demo/app; unlink 200; GitHub-only unlink 400 PASSWORD_NOT_SET | | |
 
 ## 4. Postman collection
 

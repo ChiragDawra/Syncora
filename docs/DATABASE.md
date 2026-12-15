@@ -53,7 +53,7 @@ const userSchema = new Schema({
   name:      { type: String, required: [true, 'Name is required'], trim: true, minlength: 2, maxlength: 60 },
   email:     { type: String, required: true, unique: true, lowercase: true, trim: true,
                match: [/^\S+@\S+\.\S+$/, 'Invalid email'] },
-  password:  { type: String, required: true, minlength: 8, select: false },
+  password:  { type: String, required: function () { return !this.githubId; }, minlength: 8, select: false }, // optional for GitHub-only accounts
   avatarUrl: { type: String, default: '' },
   role:      { type: String, enum: ['user', 'admin'], default: 'user' }, // platform role, not team role
   isActive:  { type: Boolean, default: true },
@@ -274,6 +274,8 @@ Indexes: unique `{ board: 1, user: 1 }` (a heartbeat updates, never duplicates),
 | tasks | `github.links[]` | embedded, max 30 | `{ type: pr\|commit, number, sha, headSha, url, title, author, state, merged, mergedAt, closes, branch, at }`; index `{ team: 1, 'github.links.headSha': 1 }` so a `check_run` webhook finds its task |
 | tasks | `github.verification` | embedded | `{ state: verified\|failed\|pending, reason, checkedAt, pr, sha }` |
 | users | `githubLogin` | String | lowercase GitHub username, credits PRs and commits to the member |
+| users | `githubId` | Number | set by Sign in with GitHub; GitHub's id never changes, so it is what links the account. Unique partial index `{ githubId: 1 }` where `githubId` is a number |
+| users | `githubLinkedAt` | Date | when GitHub was linked; a linked username can't be edited by hand |
 | activities | `actor` | ObjectId, now optional | null when GitHub did it and no member has that username |
 
 Links are **embedded** in the task (bounded at 30, always read with the task) rather than a separate collection.

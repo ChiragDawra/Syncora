@@ -75,6 +75,25 @@ Real GitHub instead of the mock: set `GITHUB_MOCK=false`, add a `GITHUB_TOKEN` (
 
 Backup plan: TC-61 to TC-80 cover all of this in `npm test` and GitHub Actions.
 
+## 1c. Sign in with GitHub (about 2 minutes, optional)
+
+Branch `feat/github-login` only. With `npm run dev:memory` and no `GITHUB_CLIENT_ID`, the server shows a **pretend GitHub sign-in page**, so this works offline with no GitHub app.
+
+| # | Do | The audience sees | Say |
+|---|---|---|---|
+| 1 | Log out, press **Continue with GitHub** | A GitHub-style page: "Authorize Syncora", four accounts | "This is the OAuth authorization code flow. The browser goes to GitHub with our client id, the scopes we want and a signed `state`." |
+| 2 | Pick **@chiragdawra** | Back in Syncora as Chirag Dawra, toast "Signed in with GitHub as @chiragdawra" | "GitHub sent the browser back with a one-time code. The server swapped it for a token, server to server with the client secret, read the GitHub id and verified email, and found the existing account with that email." |
+| 3 | Profile | **GitHub account: Linked to @chiragdawra**; the username box is locked | "Now the username is proven, not typed, so contribution stats can't be claimed by someone else." |
+| 4 | Log out, Continue with GitHub, pick **@new-dev** | A brand new account, no teams yet | "No account had that GitHub id or email, so one was made. It has no password: it can only sign in with GitHub." |
+| 5 | As the owner, open a team with no repository → Dashboard | "Which repository is this team working on?" with a list of the owner's repos | "The dashboard asks for the repo so GitHub can keep the board honest." |
+
+Email and password login still works for every account.
+
+Real GitHub sign-in (not needed for the evaluation):
+1. On GitHub: **Settings → Developer settings → OAuth Apps → New OAuth App**.
+2. Homepage URL `http://localhost:5173`. Authorization callback URL `http://localhost:5173/api/auth/github/callback` (deployed: `https://<your-site>/api/auth/github/callback`).
+3. Copy the **Client ID**, press **Generate a new client secret**, and put both in `server/.env` as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Restart the server. A real client id always wins over the mock.
+
 ## 2. How it works (one slide)
 
 ```
@@ -111,6 +130,8 @@ GitHub ──POST /api/github/webhook/:teamId──► raw body kept ─► HMAC
 **Why both Server-Sent Events and WebSockets?** The board uses SSE: updates only flow server → browser, it's plain HTTP, reconnects by itself and works on Vercel. The dashboard's live feed uses a WebSocket to show the other way: one TCP connection upgraded with `101 Switching Protocols`, frames in both directions (the browser sends `ping`, the server answers `pong`). Both read the same event bus and the same team filter. Vercel can't hold WebSockets, so the panel falls back to SSE there.
 
 **How did you build WebSockets without a library?** `src/realtime/ws.js` handles the http server's `upgrade` event: checks the ticket, answers with `Sec-WebSocket-Accept` = base64(SHA-1(key + the fixed GUID from RFC 6455)), then reads and writes frames by hand. Browser frames must be masked (we close with 1002 if not), frames over 64 KB close with 1009, and a ping every 25 s finds dead connections (TC-76 to TC-80).
+
+**How does Sign in with GitHub work, and why is it safe?** OAuth 2.0 authorization code flow. `GET /api/auth/github` makes a random nonce, puts it in an HttpOnly cookie and in a signed 10-minute `state` JWT, and redirects to GitHub. GitHub sends the browser back to `/api/auth/github/callback?code&state`. We check that the state's signature is ours and that its nonce matches the cookie, so an attacker can't log you into their account (login CSRF). Then the server, not the browser, swaps the code for a token using the client secret, reads `/user` and `/user/emails`, and throws the token away. Accounts are matched by GitHub's numeric id (it never changes, even if the username does), then by verified email, else a new account is made. Our own JWT goes back in the URL `#fragment`, which browsers never send to servers, so it stays out of logs (TC-81 to TC-86).
 
 **What is a webhook?** GitHub calling our API when something happens in the repository (a PR opened or merged, a push, a check finishing), instead of us polling GitHub. Our endpoint is `POST /api/github/webhook/:teamId` and needs no login, because the signature is the authentication.
 
