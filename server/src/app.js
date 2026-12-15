@@ -45,7 +45,8 @@ app.use(
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
 morgan.token('id', (req) => req.id);
 // the live stream URL carries a short-lived ticket; keep it out of the logs
-morgan.token('safe-url', (req) => (req.originalUrl || req.url).replace(/ticket=[^&]+/, 'ticket=***'));
+// tickets and OAuth codes/state never reach the access log
+morgan.token('safe-url', (req) => (req.originalUrl || req.url).replace(/(ticket|link|code|state)=[^&]+/g, '$1=***'));
 if (!env.isTest) {
   app.use(morgan(':method :safe-url :status :res[content-length] - :response-time ms :id', { stream: logger.stream })); // 6. access log
 }

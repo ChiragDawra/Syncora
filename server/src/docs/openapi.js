@@ -68,6 +68,14 @@ const spec = {
       patch: op('Auth', 'Change my name and/or GitHub username (send at least one; "" unlinks GitHub)', { body: json(obj({ name: str(), githubLogin: str({ example: 'chiragdawra' }) })), errors: [400, 401] }),
     },
     '/auth/me/avatar': { post: op('Auth', 'Upload an avatar (multipart field "avatar", image up to the size limit)', { body: { required: true, content: { 'multipart/form-data': { schema: obj({ avatar: str({ format: 'binary' }) }) } } }, errors: [400, 401, 413] }) },
+    '/auth/github/config': { get: op('Auth', 'Is "Continue with GitHub" available? (mock = the laptop demo sign-in page)', { public: true, responses: ok('Config', obj({ enabled: { type: 'boolean' }, mock: { type: 'boolean' } })) }) },
+    '/auth/github': { get: op('Auth', 'Start Sign in with GitHub: sets a short-lived HttpOnly state cookie and 302s to GitHub. Optional ?link=<ticket> from POST /auth/github/link connects GitHub to the logged-in account instead', { public: true, params: [{ name: 'link', in: 'query', required: false, schema: str() }], responses: { 302: { description: 'Redirect to GitHub (or back to the app with ?github_error=CODE)' } }, errors: [429] }) },
+    '/auth/github/callback': { get: op('Auth', 'GitHub sends the browser here with ?code&state. Checks state against the cookie, swaps the code for a token, then redirects to /auth/github#token=... (login) or /profile?github=linked', { public: true, params: [{ name: 'code', in: 'query', schema: str() }, { name: 'state', in: 'query', schema: str() }], responses: { 302: { description: 'Back to the app' } }, errors: [429] }) },
+    '/auth/github/link': {
+      post: op('Auth', 'Get a 2-minute ticket URL for "Connect GitHub" (a full-page redirect cannot carry the JWT header)', { responses: ok('Start URL', obj({ url: str({ example: '/auth/github?link=...' }) })), errors: [401, 404] }),
+      delete: op('Auth', 'Unlink GitHub from my account (needs a password, or the account could not log in again)', { responses: ok('User', obj({ user: ref('User') })), errors: [400, 401] }),
+    },
+    '/auth/github/repos': { get: op('Auth', 'Public repositories of my linked GitHub account, newest push first (repo picker)', { errors: [401, 502] }) },
     '/auth/me/password': { patch: op('Auth', 'Change my password', { body: json(obj({ currentPassword: str(), newPassword: str() }, ['currentPassword', 'newPassword'])), errors: [400, 401] }) },
 
     '/teams': {
@@ -253,6 +261,7 @@ const spec = {
         [413, 'File too large'],
         [415, 'Webhook body must be application/json'],
         [429, 'Too many requests'],
+        [502, 'GitHub could not be reached or answered with an error'],
       ].map(([code, description]) => [`E${code}`, { description, content: { 'application/json': { schema: ref('Error') } } }])
     ),
   },

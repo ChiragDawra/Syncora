@@ -43,6 +43,14 @@ module.exports = Object.freeze({
       : 'https://api.github.com')
   ).replace(/\/$/, ''),
   githubToken: process.env.GITHUB_TOKEN || '', // optional: higher rate limit and private repos
+  // Sign in with GitHub (OAuth App). In mock mode a pretend GitHub sign-in page is served by
+  // this server, so the login works on a laptop without creating an OAuth App.
+  githubClientId: process.env.GITHUB_CLIENT_ID || '',
+  githubClientSecret: process.env.GITHUB_CLIENT_SECRET || '',
+  githubOauthUrl: (process.env.GITHUB_OAUTH_URL || 'https://github.com').replace(/\/$/, ''),
+  // must match the OAuth App's "Authorization callback URL" exactly
+  githubCallbackUrl:
+    process.env.GITHUB_CALLBACK_URL || `${(process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '')}/api/auth/github/callback`,
   gitSha: process.env.GIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || '',
   isProd: process.env.NODE_ENV === 'production',
   isTest: process.env.NODE_ENV === 'test',
