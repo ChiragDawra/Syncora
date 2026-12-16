@@ -19,7 +19,21 @@ LOG_LEVEL=info                  # error | warn | info | http | debug
 AUTH_RATE_LIMIT_MAX=10          # failed login/register attempts per 15 min per IP
 REDIS_URL=                      # empty = caching off, e.g. redis://localhost:6379
 CLOUDINARY_URL=                 # empty = local disk uploads
+STREAM_MAX_SECONDS=0            # end live streams after N s (0 = never; defaults to 280 on Vercel)
+DEMO_MODE=false                 # true = one-click demo logins + "reset demo data" (wipes the DB!)
+GITHUB_MOCK=false               # true = use the in-app mock GitHub API (dev/tests only; ignored in production)
+GITHUB_API_URL=                 # empty = https://api.github.com
+GITHUB_TOKEN=                   # optional read-only token for private repos and higher rate limits
+GITHUB_CLIENT_ID=                # Sign in with GitHub: from your GitHub OAuth App (empty = off, or the mock when GITHUB_MOCK=true)
+GITHUB_CLIENT_SECRET=            # from the same OAuth App; never commit it
+GITHUB_CALLBACK_URL=             # empty = CLIENT_URL + /api/auth/github/callback; must match the OAuth App exactly
+GITHUB_OAUTH_URL=                # empty = https://github.com
+GIT_SHA=                        # optional, shown on the status page (Vercel/Render set their own)
 ```
+
+Live updates: with `REDIS_URL` set, events also travel over Redis pub/sub so every API instance can deliver them. On Vercel, functions can't hold a response open forever, so streams end after `STREAM_MAX_SECONDS` and the client reconnects with a new ticket; on Render or Docker they stay open. `npm run dev:memory` turns `DEMO_MODE` on; never turn it on with real users.
+
+GitHub: each team's webhook points at `https://<api-host>/api/github/webhook/<teamId>` (shown in Team settings). The signing secret is per team and lives in the database, not in env vars. Sign in with GitHub needs an OAuth App (GitHub → Settings → Developer settings → OAuth Apps) whose callback URL is `https://<site>/api/auth/github/callback`, with `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` set on the server. When the API is on a different host from the app, point the callback at the API host and set `GITHUB_CALLBACK_URL` to the same value. `npm run dev:memory` turns `GITHUB_MOCK` on so the demo needs no public URL. WebSockets (`/api/realtime/ws`) work on Render and Docker; Vercel functions can't accept them, so the dashboard's live feed falls back to Server-Sent Events there.
 
 `client/.env.example`:
 
@@ -256,6 +270,8 @@ jobs:
 ```
 
 CD: Render and Vercel both redeploy automatically when `main` changes, so the pipeline is **CI on GitHub → auto-deploy on merge**. Turn on branch protection for `main` so it needs the CI checks to pass.
+
+After a deploy, open `/status` on the client (or `GET /api/status`) to check the database, cache, live connections and latency, and `/api/docs` for the API reference.
 
 ## 7. Deployment
 

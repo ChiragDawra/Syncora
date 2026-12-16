@@ -4,6 +4,7 @@ import toast from 'react-hot-toast';
 import useAuth from '../../hooks/useAuth';
 import useTeam from '../../hooks/useTeam';
 import useFetch from '../../hooks/useFetch';
+import { useLiveEvents } from '../../hooks/useRealtime';
 import { deleteTask, getTask, moveTask, updateTask } from '../../api/tasks';
 import { deleteAttachment } from '../../api/attachments';
 import { canDeleteTask } from '../../utils/permissions';
@@ -19,6 +20,8 @@ import Button from '../common/Button';
 import Spinner from '../common/Spinner';
 import ErrorState from '../common/ErrorState';
 import ConfirmDialog from '../common/ConfirmDialog';
+import TaskGithubPanel from '../github/TaskGithubPanel';
+import { isFromGithub } from '../../utils/activity';
 
 // Nested route /boards/:boardId/tasks/:taskId: the task opens over the board, and the URL can be shared
 export default function TaskDrawer() {
@@ -41,6 +44,29 @@ export default function TaskDrawer() {
   }, [task]);
 
   const close = () => navigate(`/boards/${boardId}${search}`);
+
+  // Live: a teammate's change to this task reloads it, unless you have unsaved edits open
+  const [commentsKey, setCommentsKey] = useState(0);
+  useLiveEvents((event) => {
+    if (event.type === 'resync') {
+      setCommentsKey((k) => k + 1);
+      return;
+    }
+    if (event.task !== taskId || (event.actor?._id === user._id && !isFromGithub(event))) return;
+    const who = event.actor?.name || (isFromGithub(event) ? 'GitHub' : 'Someone');
+    if (event.type === 'task.deleted') {
+      toast.error(`${who} deleted this task`);
+      close();
+      return;
+    }
+    if (event.type.startsWith('comment.')) setCommentsKey((k) => k + 1);
+    const dirty = task && form && JSON.stringify(form) !== JSON.stringify(taskToForm(task));
+    if (dirty && (event.type === 'task.updated' || event.type === 'task.moved')) {
+      toast(`${who} also changed this task. Save or close to see their version.`, { id: `stale-${taskId}` });
+      return;
+    }
+    if (event.type.startsWith('task.') || event.type.startsWith('attachment.')) refetch({ silent: true });
+  });
 
   useEffect(() => {
     const onKey = (e) => e.key === 'Escape' && !document.querySelector('[role="dialog"][aria-modal="true"]') && close();
@@ -153,6 +179,15 @@ export default function TaskDrawer() {
           </div>
         </form>
 
+        <TaskGithubPanel
+          task={task}
+          team={team}
+          onVerified={(fresh) => {
+            if (fresh) setData((d) => ({ ...d, task: fresh }));
+            onTaskChanged();
+          }}
+        />
+
         <section className="space-y-3">
           <h3 className="text-sm font-semibold text-slate-900">Attachments ({task.attachments.length})</h3>
           <AttachmentList attachments={task.attachments} onDelete={removeAttachment} />
@@ -165,7 +200,7 @@ export default function TaskDrawer() {
           />
         </section>
 
-        <CommentList taskId={task._id} onChange={onTaskChanged} />
+        <CommentList taskId={task._id} onChange={onTaskChanged} liveKey={commentsKey} />
 
         {canDeleteTask(myRole, user._id, task) && (
           <div className="border-t border-slate-200 pt-4">
@@ -184,7 +219,10 @@ export default function TaskDrawer() {
       <aside aria-label="Task details" className="relative flex h-full w-full max-w-2xl flex-col bg-white shadow-2xl">
         <header className="flex items-start justify-between gap-3 border-b border-slate-200 px-5 py-3">
           <div className="min-w-0">
-            <p className="text-xs text-slate-500">{task?.board?.name}</p>
+            <p className="text-xs text-slate-500">
+              {task?.key && <span className="mr-1.5 font-mono">{task.key}</span>}
+              {task?.board?.name}
+            </p>
             <h2 className="truncate text-lg font-semibold text-slate-900">{task?.title || 'Task'}</h2>
           </div>
           <button type="button" onClick={close} className="rounded p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700" aria-label="Close task">

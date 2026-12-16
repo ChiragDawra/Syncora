@@ -46,6 +46,9 @@ The template gives a title slide, an Introduction slide and a Thank You slide, i
 
 ## 3. Demo checklist (execution, 10 marks)
 
+For the live features (two windows, notifications, viewing now, status page, scripted teammate) follow [DEMO.md](DEMO.md); its section 3 has the viva answers for them.
+
+
 Before:
 
 - [ ] Laptop charged; charger; phone hotspot in case campus Wi-Fi blocks Atlas.

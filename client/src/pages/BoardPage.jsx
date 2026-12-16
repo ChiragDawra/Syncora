@@ -1,11 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Outlet, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Outlet, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { DragDropContext } from '@hello-pangea/dnd';
 import toast from 'react-hot-toast';
 import useFetch from '../hooks/useFetch';
 import useTeam from '../hooks/useTeam';
 import useTasks from '../hooks/useTasks';
 import useDebounce from '../hooks/useDebounce';
+import useAuth from '../hooks/useAuth';
+import usePresence from '../hooks/usePresence';
+import { useLiveEvents } from '../hooks/useRealtime';
+import { describeActivity, actorName, isFromGithub } from '../utils/activity';
 import { getBoard, getBoardStats } from '../api/boards';
 import { TeamProvider } from '../context/TeamContext';
 import BoardHeader from '../components/boards/BoardHeader';
@@ -22,8 +26,14 @@ import { STATUS_LABELS } from '../utils/constants';
 const FILTER_KEYS = ['status', 'priority', 'assignee', 'label', 'overdue', 'q'];
 const GRID = { 1: 'md:grid-cols-1', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' };
 
-function BoardView({ board, onBoardChange }) {
+// live events from teammates that get a toast on the board
+const TOAST_EVENTS = new Set(['task.created', 'task.moved', 'task.deleted', 'comment.added', 'github.linked', 'github.verification_failed']);
+
+function BoardView({ board, onBoardChange, onBoardReload }) {
   const { team } = useTeam();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const viewers = usePresence(board._id);
   const [params, setParams] = useSearchParams();
   const [newTaskStatus, setNewTaskStatus] = useState(null);
 
@@ -76,6 +86,27 @@ function BoardView({ board, onBoardChange }) {
     refetchStats({ silent: true });
   }, [refresh, refetchStats]);
 
+  // Live board: a teammate's change reloads the columns (one reload per burst of events).
+  // Events only carry ids and a title; the reload goes through the normal, permission-checked API.
+  const liveTimer = useRef(null);
+  useEffect(() => () => clearTimeout(liveTimer.current), []);
+  useLiveEvents((event) => {
+    if (event.type === 'resync') return afterChange();
+    if (event.board !== board._id) return undefined;
+    // a change GitHub made counts as news even when my GitHub username made it
+    const mine = event.actor?._id === user._id && !isFromGithub(event);
+    if (event.type === 'board.deleted') {
+      if (!mine) toast.error(`${event.actor?.name || 'Someone'} deleted this board`);
+      return navigate(`/teams/${team._id}`, { replace: true });
+    }
+    if (event.type === 'board.updated') return mine ? undefined : onBoardReload();
+    if (mine || !['task.', 'comment.', 'attachment.', 'github.'].some((p) => event.type.startsWith(p))) return undefined;
+    if (TOAST_EVENTS.has(event.type)) toast(`${actorName({ ...event, action: event.type })} ${describeActivity({ action: event.type, meta: event.meta })}`, { id: event.id });
+    clearTimeout(liveTimer.current);
+    liveTimer.current = setTimeout(afterChange, 300);
+    return undefined;
+  });
+
   const active = FILTER_KEYS.some((k) => filters[k]);
   const clearFilters = () => {
     setSearch('');
@@ -110,7 +141,7 @@ function BoardView({ board, onBoardChange }) {
 
   return (
     <div>
-      <BoardHeader board={board} stats={stats} statsLoading={statsLoading} onBoardChange={onBoardChange} onNewTask={setNewTaskStatus} />
+      <BoardHeader board={board} stats={stats} statsLoading={statsLoading} viewers={viewers} onBoardChange={onBoardChange} onNewTask={setNewTaskStatus} />
       <BoardFilters filters={filters} search={search} onSearch={setSearch} onChange={setFilter} onClear={clearFilters} members={team.members} active={active} />
       {dragDisabled && <p className="mt-2 hidden text-xs text-slate-500 md:block">Drag and drop works in &quot;Board order&quot;. Use the status menu on a card to move it.</p>}
 
@@ -234,7 +265,7 @@ export default function BoardPage() {
   // the board's team decides my role on this page
   return (
     <TeamProvider teamId={board.team} key={board.team}>
-      <BoardView board={board} onBoardChange={(b) => setData({ board: b })} />
+      <BoardView board={board} onBoardChange={(b) => setData({ board: b })} onBoardReload={() => refetch({ silent: true })} />
     </TeamProvider>
   );
 }

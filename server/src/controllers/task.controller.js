@@ -28,7 +28,7 @@ exports.update = asyncHandler(async (req, res) => {
 
 exports.move = asyncHandler(async (req, res) => {
   const { status, position } = req.body;
-  ok(res, { task: await taskService.move(req.task, req.user, { status, position }) });
+  ok(res, { task: await taskService.move(req.task, req.user, { status, position }, req.membership.team) });
 });
 
 exports.remove = asyncHandler(async (req, res) => ok(res, await taskService.remove(req.task, req.user, req.membership.role)));

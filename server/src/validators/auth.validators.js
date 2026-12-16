@@ -18,7 +18,14 @@ const loginRules = [
 ];
 
 const updateMeRules = [
-  body('name').isString().withMessage('Name is required').bail().trim().isLength({ min: 2, max: 60 }).withMessage('Name must be 2 to 60 characters'),
+  body().custom((b) => b && (b.name !== undefined || b.githubLogin !== undefined)).withMessage('Send name or githubLogin'),
+  body('name').optional().isString().withMessage('Name is required').bail().trim().isLength({ min: 2, max: 60 }).withMessage('Name must be 2 to 60 characters'),
+  // empty string unlinks; GitHub usernames are letters, digits and single dashes, up to 39 chars
+  body('githubLogin')
+    .optional()
+    .isString().withMessage('githubLogin must be text').bail()
+    .trim()
+    .matches(/^$|^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/).withMessage('Not a valid GitHub username'),
 ];
 
 const changePasswordRules = [

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { WorkspaceProvider } from '../../context/WorkspaceContext';
+import { NotificationProvider } from '../../context/NotificationContext';
 import useWorkspace from '../../hooks/useWorkspace';
 import Sidebar from './Sidebar';
 import Navbar from './Navbar';
@@ -51,7 +52,9 @@ function Shell() {
 export default function AppLayout() {
   return (
     <WorkspaceProvider>
-      <Shell />
+      <NotificationProvider>
+        <Shell />
+      </NotificationProvider>
     </WorkspaceProvider>
   );
 }

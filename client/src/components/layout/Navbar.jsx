@@ -3,6 +3,7 @@ import useAuth from '../../hooks/useAuth';
 import useWorkspace from '../../hooks/useWorkspace';
 import Avatar from '../common/Avatar';
 import Icon from '../common/Icon';
+import NotificationBell from '../live/NotificationBell';
 
 // Top app bar for phones and tablets (the sidebar takes over from lg up)
 export default function Navbar() {
@@ -23,9 +24,12 @@ export default function Navbar() {
           <img src="/favicon.svg" alt="" className="h-6 w-6" />
           Syncora
         </Link>
-        <Link to="/profile" className="flex h-11 w-11 items-center justify-center rounded-full" aria-label="Profile">
-          <Avatar user={user} size="md" />
-        </Link>
+        <div className="flex items-center">
+          <NotificationBell align="right" />
+          <Link to="/profile" className="flex h-11 w-11 items-center justify-center rounded-full" aria-label="Profile">
+            <Avatar user={user} size="md" />
+          </Link>
+        </div>
       </div>
     </header>
   );

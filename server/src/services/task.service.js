@@ -1,7 +1,8 @@
 const mongoose = require('mongoose');
-const { Task, Comment } = require('../models');
+const { Task, Comment, Team } = require('../models');
 const AppError = require('../utils/AppError');
 const activity = require('./activity.service');
+const notifications = require('./notification.service');
 const { teamIdsFor } = require('./team.service');
 const cache = require('../utils/cache');
 const { removeFiles } = require('../utils/files');
@@ -43,9 +44,46 @@ function assertAssignee(team, assigneeId) {
 
 const invalidate = (task) => cache.invalidateTeam(task.team, task.board);
 
+/**
+ * Next task key for a team: $inc on the team's counter is atomic, so two tasks created at
+ * the same moment never get the same number. Teams made before keys existed get one here.
+ */
+async function nextKey(teamId) {
+  const team = await Team.findOneAndUpdate({ _id: teamId }, { $inc: { taskCounter: 1 } }, { new: true, projection: 'key name taskCounter' });
+  let { key } = team;
+  if (!key) {
+    key = Team.deriveKey(team.name);
+    await Team.updateOne({ _id: teamId }, { $set: { key } });
+  }
+  return { key: `${key}-${team.taskCounter}`, number: team.taskCounter };
+}
+
+// Give keys to tasks created before keys existed (oldest first), e.g. when GitHub is connected
+async function ensureKeys(teamId) {
+  const missing = await Task.find({ team: teamId, key: trusted({ $exists: false }) }).sort({ createdAt: 1 }).select('_id');
+  for (const t of missing) {
+    const { key, number } = await nextKey(teamId);
+    await Task.updateOne({ _id: t._id }, { $set: { key, number } });
+  }
+  return missing.length;
+}
+
+// Verify before done: a team that turned this on only lets GitHub-proven tasks into Done
+function assertCanFinish(team, task) {
+  if (!team || !team.github || !team.github.requireVerification) return;
+  const v = (task && task.github && task.github.verification) || {};
+  if (v.state === 'verified') return;
+  const why = v.reason || `No merged pull request with passing checks closes ${task && task.key ? task.key : 'this task'} yet`;
+  throw new AppError(`This team only marks a task done after GitHub verifies it. ${why}.`.replace(/\.\.$/, '.'), 409, 'VERIFICATION_REQUIRED', [
+    { field: 'status', message: why },
+  ]);
+}
+
 async function create(board, team, user, body) {
   assertAssignee(team, body.assignee);
   const status = body.status || 'todo';
+  if (status === 'done') assertCanFinish(team, null);
+  const { key, number } = await nextKey(board.team);
   // new task goes to the end of its column
   const last = await Task.findOne({ board: board._id, status }).sort({ position: -1 }).select('position').lean();
 
@@ -61,10 +99,15 @@ async function create(board, team, user, body) {
     labels: body.labels || [],
     position: last ? last.position + 1 : 0,
     createdBy: user._id,
+    key,
+    number,
   });
   await task.populate([ASSIGNEE, { path: 'createdBy', select: 'name avatarUrl' }]);
 
   await activity.log({ team: task.team, board: board._id, task: task._id, actor: user._id, action: 'task.created', meta: { title: task.title } });
+  if (task.assignee) {
+    await notifications.notify({ recipients: [task.assignee._id], type: 'task.assigned', team: task.team, board: task.board, task: task._id, actor: user._id, title: task.title });
+  }
   await invalidate(task);
   return toDto(task, 0);
 }
@@ -120,6 +163,9 @@ async function update(task, team, user, changes) {
 
   if (changed.length) {
     await activity.log({ team: task.team, board: task.board, task: task._id, actor: user._id, action: 'task.updated', meta: { title: task.title, fields: changed } });
+    if (changed.includes('assignee') && task.assignee) {
+      await notifications.notify({ recipients: [task.assignee], type: 'task.assigned', team: task.team, board: task.board, task: task._id, actor: user._id, title: task.title });
+    }
     await invalidate(task);
   }
   return getOne(task);
@@ -130,8 +176,11 @@ async function update(task, team, user, changes) {
  * client saw it before the move (the position of the card it is dropped in front of).
  * Omit it to put the task at the end of the column. Columns stay numbered 0..n-1.
  */
-async function move(task, user, { status, position }) {
+async function move(task, user, { status, position }, team = null, opts = {}) {
   const from = task.status;
+  if (status === 'done' && from !== 'done') assertCanFinish(team, task);
+  const actorId = user ? user._id : null; // null: GitHub moved it and no member has that username
+  const extra = opts.meta || {}; // e.g. { via: 'github', pr: 41 }
   const oldPos = task.position;
   const notThis = trusted({ $ne: task._id });
 
@@ -158,7 +207,13 @@ async function move(task, user, { status, position }) {
   await task.save(); // pre('save') sets or clears completedAt
 
   if (from !== status) {
-    await activity.log({ team: task.team, board: task.board, task: task._id, actor: user._id, action: 'task.moved', meta: { title: task.title, from, to: status } });
+    await activity.log({ team: task.team, board: task.board, task: task._id, actor: actorId, action: 'task.moved', meta: { title: task.title, key: task.key, from, to: status, ...extra } });
+    if (status === 'done' && actorId) {
+      // the person who created the task hears when someone else finishes it
+      await notifications.notify({ recipients: [task.createdBy], type: 'task.completed', team: task.team, board: task.board, task: task._id, actor: actorId, title: task.title });
+    }
+  } else if (oldPos !== newPos) {
+    await activity.broadcast({ team: task.team, board: task.board, task: task._id, actor: actorId, type: 'task.reordered', meta: { title: task.title } });
   }
   await invalidate(task);
   return getOne(task);
@@ -176,9 +231,9 @@ async function remove(task, user, role) {
     { $inc: { position: -1 } }
   );
   await removeFiles(fileNames);
-  await activity.log({ team: task.team, board: task.board, actor: user._id, action: 'task.deleted', meta: { title: task.title } });
+  await activity.log({ team: task.team, board: task.board, actor: user._id, action: 'task.deleted', meta: { title: task.title, taskId: String(task._id) } });
   await invalidate(task);
   return { deleted: true };
 }
 
-module.exports = { create, listForBoard, listMine, getOne, update, move, remove, toDto };
+module.exports = { create, listForBoard, listMine, getOne, update, move, remove, toDto, nextKey, ensureKeys, assertCanFinish };

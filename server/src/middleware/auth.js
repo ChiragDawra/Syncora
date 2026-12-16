@@ -10,6 +10,7 @@ const protect = asyncHandler(async (req, _res, next) => {
   if (scheme !== 'Bearer' || !token) throw new AppError('Please log in to continue', 401, 'NO_TOKEN');
 
   const payload = verifyToken(token); // throws JsonWebTokenError / TokenExpiredError -> 401 in errorHandler
+  if (payload.typ) throw new AppError('Please log in to continue', 401, 'INVALID_TOKEN'); // stream tickets are not login tokens
   const user = await User.findById(payload.sub);
   if (!user || !user.isActive) throw new AppError('This account no longer exists', 401, 'INVALID_TOKEN');
 

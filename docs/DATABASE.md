@@ -53,7 +53,7 @@ const userSchema = new Schema({
   name:      { type: String, required: [true, 'Name is required'], trim: true, minlength: 2, maxlength: 60 },
   email:     { type: String, required: true, unique: true, lowercase: true, trim: true,
                match: [/^\S+@\S+\.\S+$/, 'Invalid email'] },
-  password:  { type: String, required: true, minlength: 8, select: false },
+  password:  { type: String, required: function () { return !this.githubId; }, minlength: 8, select: false }, // optional for GitHub-only accounts
   avatarUrl: { type: String, default: '' },
   role:      { type: String, enum: ['user', 'admin'], default: 'user' }, // platform role, not team role
   isActive:  { type: Boolean, default: true },
@@ -113,7 +113,7 @@ teamSchema.virtual('memberCount').get(function () { return this.members.length; 
 teamSchema.virtual('boards', { ref: 'Board', localField: '_id', foreignField: 'team' });
 ```
 
-Indexes: `{ 'members.user': 1 }` (multikey: "teams I belong to"), `{ owner: 1 }`.
+Indexes: `{ 'members.user': 1 }` (multikey: "teams I belong to"), `{ owner: 1 }`, `{ 'githubInvites.login': 1 }` (multikey: "invites for this GitHub username", read at GitHub sign-in).
 
 Invariant enforced in the service: exactly one member has role `owner`, and it equals `team.owner`.
 
@@ -234,6 +234,66 @@ activitySchema.index({ team: 1, createdAt: -1 });
 activitySchema.index({ createdAt: 1 }, { expireAfterSeconds: 60 * 60 * 24 * 90 }); // TTL: 90 days
 ```
 
+### 3.7 `notifications`
+
+| Field | Type | Notes |
+|---|---|---|
+| `user` | ObjectId → users | who it is for |
+| `team`, `board`, `task` | ObjectId | where it happened (task may be null) |
+| `actor` | ObjectId → users | who did it |
+| `type` | enum | `task.assigned`, `comment.added`, `comment.mention`, `task.completed` |
+| `title`, `excerpt` | String | task title and up to 140 chars of the comment |
+| `read` | Boolean | default false |
+| `createdAt` | Date | **TTL index: removed after 60 days** |
+
+Indexes: `{ user: 1, read: 1, createdAt: -1 }` (the bell's list and unread count), TTL on `createdAt`.
+
+### 3.8 `presences`
+
+One document per person per open board ("Viewing now").
+
+| Field | Type | Notes |
+|---|---|---|
+| `board`, `team`, `user` | ObjectId | |
+| `lastSeen` | Date | set by each heartbeat (upsert) |
+
+Indexes: unique `{ board: 1, user: 1 }` (a heartbeat updates, never duplicates), **TTL on `lastSeen` after 120 s** so closed tabs clean themselves up. The API counts only heartbeats from the last 45 s.
+
+### 3.9 GitHub fields on `teams`, `tasks`, `users` and `activities`
+
+| Collection | Field | Type | Notes |
+|---|---|---|---|
+| teams | `key` | String | 2 to 6 capitals, from the team name on create (`Syncora Core` → `SYN`) |
+| teams | `taskCounter` | Number | `$inc`'d atomically by each new task to make its key |
+| teams | `github.repo` | String | `owner/name`, lowercase; empty = not connected |
+| teams | `github.secret` | String | **`select: false`** and removed in `toJSON`; returned once by the connect call |
+| teams | `github.requireVerification` | Boolean | true = only GitHub can move a task to Done |
+| teams | `github.connectedAt` | Date | |
+| teams | `githubInvites[]` | embedded, max 50 | `{ login, role: member\|admin, invitedBy, createdAt }`: pending invites by GitHub username, removed when claimed at sign-in or cancelled |
+| tasks | `key`, `number` | String, Number | `SYN-12`; unique partial index `{ team: 1, key: 1 }` |
+| tasks | `startedAt` | Date | first time the task reached In progress (for hours to merge) |
+| tasks | `github.links[]` | embedded, max 30 | `{ type: pr\|commit, number, sha, headSha, url, title, author, state, merged, mergedAt, closes, branch, at }`; index `{ team: 1, 'github.links.headSha': 1 }` so a `check_run` webhook finds its task |
+| tasks | `github.verification` | embedded | `{ state: verified\|failed\|pending, reason, checkedAt, pr, sha }` |
+| users | `githubLogin` | String | lowercase GitHub username, credits PRs and commits to the member |
+| users | `githubId` | Number | set by Sign in with GitHub; GitHub's id never changes, so it is what links the account. Unique partial index `{ githubId: 1 }` where `githubId` is a number |
+| users | `githubLinkedAt` | Date | when GitHub was linked; a linked username can't be edited by hand |
+| activities | `actor` | ObjectId, now optional | null when GitHub did it and no member has that username |
+
+Links are **embedded** in the task (bounded at 30, always read with the task) rather than a separate collection.
+
+### 3.10 `githubdeliveries`
+
+One document per webhook delivery GitHub has sent, for idempotency.
+
+| Field | Type | Notes |
+|---|---|---|
+| `_id` | String | the `X-GitHub-Delivery` header, so a repeat insert fails with a duplicate key (E11000) |
+| `team` | ObjectId | |
+| `event` | String | `pull_request`, `push`, `check_run`, ... |
+| `createdAt` | Date | **TTL 7 days** |
+
+If processing a delivery throws, its document is deleted so GitHub's retry runs again.
+
 ## 4. Populate examples
 
 ```js
@@ -303,8 +363,8 @@ Task.aggregate([
 
 | Delete | Also deletes |
 |---|---|
-| Team | its boards, tasks, comments, activities, and attachment files on disk |
-| Board | its tasks, their comments and files |
+| Team | its boards, tasks, comments, activities, notifications, presence rows, and attachment files on disk |
+| Board | its tasks, their comments and files, its presence rows and notifications |
 | Task | its comments (pre `deleteOne` hook) and files |
 
 Run team and board cascades in a **transaction** (`session.withTransaction`) on Atlas (replica set), so a crash can't leave orphans. `utils/transaction.js` checks whether the server is a replica set and runs the same work without a session on a standalone `mongod`. Delete files after the transaction commits; a failed file delete is only logged.

@@ -12,10 +12,12 @@
     "start": "node src/server.js",
     "test": "jest --runInBand",
     "test:cov": "jest --runInBand --coverage",
-    "lint": "eslint src tests scripts",
+    "lint": "eslint src tests scripts api",
     "format": "prettier --write .",
     "seed": "node scripts/seed.js",
-    "dev:memory": "node scripts/dev-memory.js"
+    "dev:memory": "node scripts/dev-memory.js",
+    "demo:teammate": "node scripts/demo-teammate.js",
+    "demo:github": "node scripts/demo-github.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

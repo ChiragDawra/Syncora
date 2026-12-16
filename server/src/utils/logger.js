@@ -6,14 +6,16 @@ const { createLogger, format, transports } = require('winston');
 const env = require('../config/env');
 
 const logDir = path.resolve(__dirname, '../../logs');
-if (!env.isTest) fs.mkdirSync(logDir, { recursive: true });
+// Vercel's file system is read-only, so log files are skipped there (it collects stdout instead)
+const fileLogs = !env.isTest && !process.env.VERCEL;
+if (fileLogs) fs.mkdirSync(logDir, { recursive: true });
 
 const logger = createLogger({
   level: env.logLevel,
   silent: env.isTest,
   format: format.combine(format.timestamp(), format.errors({ stack: true }), format.json()),
   defaultMeta: { service: 'syncora-api' },
-  transports: env.isTest
+  transports: !fileLogs
     ? [new transports.Console()]
     : [
         new transports.File({ filename: path.join(logDir, 'error.log'), level: 'error' }),
@@ -21,7 +23,7 @@ const logger = createLogger({
       ],
 });
 
-if (!env.isTest) {
+if (fileLogs) {
   logger.add(
     env.isProd
       ? new transports.Console() // hosts like Render collect stdout

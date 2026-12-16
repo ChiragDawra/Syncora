@@ -17,11 +17,15 @@ exports.update = asyncHandler(async (req, res) => {
   ok(res, { team: await teamService.update(req.team, req.user._id, { name, description }) });
 });
 
-exports.remove = asyncHandler(async (req, res) => ok(res, await teamService.remove(req.team)));
+exports.remove = asyncHandler(async (req, res) => ok(res, await teamService.remove(req.team, req.user._id)));
 
 exports.addMember = asyncHandler(async (req, res) => {
-  const { email, role } = req.body;
-  created(res, { team: await teamService.addMember(req.team, req.user, req.membership.role, { email, role }) });
+  const { email, githubLogin, role } = req.body;
+  created(res, await teamService.addMember(req.team, req.user, req.membership.role, { email, githubLogin, role }));
+});
+
+exports.cancelInvite = asyncHandler(async (req, res) => {
+  ok(res, { team: await teamService.cancelInvite(req.team, req.user, req.params.login) });
 });
 
 exports.changeRole = asyncHandler(async (req, res) => {

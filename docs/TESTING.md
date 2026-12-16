@@ -104,6 +104,56 @@ Use this table in the report (chapter 7.2). Fill "Actual" and "Result" when you 
 | TC-38 | Cascade | DELETE /teams/:id | team with boards, tasks, comments | 200, related collections empty for that team | | |
 | TC-39 | General | GET /api/nope | unknown route | 404 NOT_FOUND | | |
 | TC-40 | General | Any 500 in production mode | forced error | no stack trace in body; logged with requestId | | |
+| TC-41 | Realtime | POST /realtime/ticket | with and without login | 401 / 200 `{ ticket, expiresIn: 60 }` | | |
+| TC-42 | Realtime | GET /realtime/stream | no ticket, a login token, ticket used as Bearer | 401 each time | | |
+| TC-43 | Realtime | stream + create/move task | member and outsider streams open | member gets `task.created`, `task.moved`; outsider gets nothing | | |
+| TC-44 | Realtime | PATCH /tasks/:id/move same column | reorder | `task.reordered` sent, no activity entry | | |
+| TC-45 | Realtime | create task assigned to member | member and admin streams | only the member gets the `notification` | | |
+| TC-46 | Realtime | add then remove outsider | outsider stream open | receives team events while a member, none after removal | | |
+| TC-47 | Notifications | POST /boards/:id/tasks | assignee = member; assignee = self | member notified, self not | | |
+| TC-48 | Notifications | PATCH /tasks/:id | change assignee | new assignee gets `task.assigned` | | |
+| TC-49 | Notifications | POST /tasks/:id/comments | `@Owner ...` by member | owner `comment.mention`, creator `comment.added`, author nothing | | |
+| TC-50 | Notifications | PATCH /tasks/:id/move | member moves owner's task to done | owner gets `task.completed` | | |
+| TC-51 | Notifications | ?unread, PATCH read, POST read-all | two unread | counts 2 → 1 → 0 | | |
+| TC-52 | Notifications | PATCH /notifications/:id/read | someone else's, bad id, no login, `unread=maybe` | 404, 400, 401, 400 | | |
+| TC-53 | Presence | POST/GET/DELETE /boards/:id/presence | two viewers, repeated beats | both listed once; leaving removes you | | |
+| TC-54 | Presence | heartbeat older than 45 s; outsider | | not listed; outsider 403 | | |
+| TC-55 | Cascade | DELETE /boards/:id | presence and notification rows | both removed | | |
+| TC-56 | Status | GET /status | no login | 200 operational, db ping, realtime and request stats | | |
+| TC-57 | Docs | every Express route | | present in the OpenAPI document | | |
+| TC-58 | Docs | GET /docs, /docs/openapi.json | | HTML with CSP allowing only the CDN; OpenAPI 3 JSON | | |
+| TC-59 | Demo | GET /demo, POST /demo/reset | demo mode off | `enabled: false`; reset 404 for admin, 403 for user | | |
+| TC-60 | Unit | findMentions | full name, first name, email, shared first name | matches only the unambiguous names | | |
+| TC-61 | Unit | github/signature | right secret and body; wrong secret, changed body, missing header | only the exact match passes | | |
+| TC-62 | Unit | github/keys | `closes SYN-1`, `see SYN-2`, `ABC-1` | closes, links, ignores other teams' keys | | |
+| TC-63 | GitHub | POST /boards/:id/tasks | two tasks in a new team | keys `TES-1`, `TES-2`; team key from its name | | |
+| TC-64 | GitHub | PUT /teams/:id/github | owner, then member; bad repo | secret returned once; member 403; 400 | | |
+| TC-65 | Auth | PATCH /auth/me | `githubLogin` mixed case; invalid | stored lowercase; 400 | | |
+| TC-66 | GitHub | POST /github/webhook/:teamId | no or wrong signature; unconnected team; ping | 401, 404, 200 pong | | |
+| TC-67 | GitHub | webhook | same `X-GitHub-Delivery` twice | second answer `duplicate: true`, task changed once | | |
+| TC-68 | GitHub | webhook pull_request | opened, then merged with green checks | To do → In progress → Done, verified, PR saved as evidence | | |
+| TC-69 | GitHub | webhook pull_request, check_run | merged with a failing check, then fixed | stays out of Done with the reason; check_run closes it | | |
+| TC-70 | GitHub | webhook push | `fixes KEY` on main; on a feature branch | main closes it; feature branch only links | | |
+| TC-71 | GitHub | webhook | another repository; another team's key | ignored; nothing linked | | |
+| TC-72 | GitHub | PATCH /tasks/:id/move | verification on, move to done | 409 VERIFICATION_REQUIRED until GitHub proves it | | |
+| TC-73 | GitHub | POST /tasks/:id/github/verify | PR not merged, then merged and green | reason given; then task moves to Done | | |
+| TC-74 | GitHub | POST /tasks/:id/github/verify | team without a repo | 400 GITHUB_NOT_CONNECTED | | |
+| TC-75 | GitHub | GET /teams/:id/github/contributors | PRs and commits by members and an unknown login | per-member counts; unknown login gets its own row | | |
+| TC-76 | WebSocket | GET /realtime/ws | valid ticket | 101 with the RFC accept key, then `ready` | | |
+| TC-77 | WebSocket | GET /realtime/ws | no ticket, login JWT, version 8 | 401, 401, 400 | | |
+| TC-78 | WebSocket | team event | member and outsider connected | only the member receives it | | |
+| TC-79 | WebSocket | ping frame, `{"type":"ping"}`, close | | pong frame, pong message, close frame | | |
+| TC-80 | WebSocket | unmasked client frame | | close 1002 | | |
+| TC-81 | GitHub login | GET /auth/github/config, GET /auth/github | mock mode | enabled + mock; 302 to authorize with client id, scopes, signed state; HttpOnly SameSite=Lax cookie; mock refuses a foreign callback URL | | |
+| TC-82 | GitHub login | full flow | new GitHub user, twice | new account without a password, same account the second time; password login 401; change password 400 PASSWORD_NOT_SET | | |
+| TC-83 | GitHub login | full flow | GitHub email matches an account; another account typed the same username | existing account linked; other account's username cleared; email login still 200; renaming the linked username 400 GITHUB_LINKED | | |
+| TC-84 | GitHub login | GET /auth/github/callback | no cookie, wrong cookie, changed state, bad code, Cancel | /login?github_error= OAUTH_STATE_INVALID ×3, GITHUB_OAUTH_FAILED, GITHUB_CANCELLED; no user made | | |
+| TC-85 | GitHub login | POST /auth/github/link + flow | logged-in user; second user, same GitHub | /profile?github=linked, no login token; second gets GITHUB_ALREADY_LINKED; ticket refused as a login token | | |
+| TC-86 | GitHub login | GET /auth/github/repos, DELETE /auth/github/link | linked user; GitHub-only user | repo list includes syncora-demo/app; unlink 200; GitHub-only unlink 400 PASSWORD_NOT_SET | | |
+| TC-87 | GitHub invites | POST /teams/:id/members `{ githubLogin }`, then GitHub sign-in | owner; GitHub user with no account | 201 `invited`; 409 `ALREADY_INVITED`; member 403; bad login 400; sign-in joins the team (`joined=1`), invite used up | | |
+| TC-88 | GitHub invites | POST /teams/:id/members | GitHub-linked user; hand-typed username | linked user added at once (admin role kept); hand-typed username becomes an invite, not a member; email still works; empty body 400 | | |
+| TC-89 | GitHub invites | DELETE /teams/:id/invites/:login | admin | admin can't invite an admin (403); cancel 200 then 404; cancelled invite isn't claimed | | |
+| TC-90 | GitHub sign-in | GET /auth/github/callback (link) | auth | a GitHub-only account is folded into the password account: teams and ownership move, old token 401, GitHub sign-in then opens the password account | | |
 
 ## 4. Postman collection
 

@@ -90,7 +90,8 @@ export default function useTasks(boardId, filters) {
         return true;
       } catch (err) {
         setColumns(snapshot); // roll back
-        toast.error(err.message || 'Could not move the task');
+        // VERIFICATION_REQUIRED: the team only lets GitHub-verified work into Done
+        toast.error(err.message || 'Could not move the task', { duration: err.code === 'VERIFICATION_REQUIRED' ? 7000 : 4000 });
         return false;
       }
     },

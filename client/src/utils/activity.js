@@ -27,8 +27,10 @@ export function describeActivity(a) {
       return `created ${title}`;
     case 'task.updated':
       return `updated ${title}${m.fields?.length ? ` (${m.fields.join(', ')})` : ''}`;
-    case 'task.moved':
-      return `moved ${title} from ${STATUS_LABELS[m.from] || m.from} to ${STATUS_LABELS[m.to] || m.to}`;
+    case 'task.moved': {
+      const via = m.via === 'github' ? ` via GitHub${m.pr ? ` (PR #${m.pr})` : m.sha ? ` (commit ${m.sha})` : ''}` : '';
+      return `moved ${m.key ? `${m.key} ` : ''}${title} from ${STATUS_LABELS[m.from] || m.from} to ${STATUS_LABELS[m.to] || m.to}${via}`;
+    }
     case 'task.deleted':
       return `deleted ${title}`;
     case 'comment.added':
@@ -37,9 +39,37 @@ export function describeActivity(a) {
       return `attached ${(m.files || []).join(', ')} to ${title}`;
     case 'attachment.removed':
       return `removed ${m.file} from ${title}`;
+    case 'github.connected':
+      return `connected the GitHub repository ${m.repo}`;
+    case 'github.disconnected':
+      return `disconnected the GitHub repository ${m.repo}`;
+    case 'github.linked':
+      return m.kind === 'pr'
+        ? `${m.closes ? 'opened a PR that closes' : 'linked a PR to'} ${m.key} ${title} (PR #${m.pr})`
+        : `pushed a commit for ${m.key} ${title} (${m.sha})`;
+    case 'github.verification_failed':
+      return `could not verify ${m.key} ${title}: ${m.reason}`;
+    case 'task.verification':
+      return `checked ${m.key} ${title} on GitHub: ${m.reason}`;
     default:
       return a.action;
   }
+}
+
+// live event types that are also saved as activity entries (others are live-only, like presence)
+export const LOGGED_EVENTS = new Set([
+  'team.created', 'team.updated', 'member.added', 'member.removed', 'member.role_changed',
+  'board.created', 'board.updated', 'board.deleted',
+  'task.created', 'task.updated', 'task.moved', 'task.deleted',
+  'comment.added', 'attachment.added', 'attachment.removed',
+  'github.connected', 'github.disconnected', 'github.linked', 'github.verification_failed',
+]);
+
+// Who did it. GitHub changes with no matching member have no actor: show the GitHub username.
+export function actorName(a) {
+  if (a.actor?.name) return a.actor.name;
+  if (a.meta?.via === 'github' || a.action?.startsWith('github.')) return a.meta?.githubLogin ? `${a.meta.githubLogin} (GitHub)` : 'GitHub';
+  return 'Someone';
 }
 
 // icon names for components/common/Icon
@@ -50,4 +80,8 @@ export const ACTIVITY_ICONS = {
   task: 'checkCircle',
   comment: 'message',
   attachment: 'paperclip',
+  github: 'gitMerge',
 };
+
+// Events GitHub caused (a webhook or a verify): shown even to the person who pushed the code
+export const isFromGithub = (event) => event.meta?.via === 'github' || event.type?.startsWith('github.') || event.type === 'task.verification';

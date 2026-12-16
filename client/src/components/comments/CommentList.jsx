@@ -12,11 +12,11 @@ import Spinner from '../common/Spinner';
 import ErrorState from '../common/ErrorState';
 import CommentForm from './CommentForm';
 
-export default function CommentList({ taskId, onChange }) {
+export default function CommentList({ taskId, onChange, liveKey = 0 }) {
   const { user } = useAuth();
   const { myRole } = useTeam();
   const [page, setPage] = useState(1);
-  const { data, meta, loading, error, refetch } = useFetch((cfg) => listComments(taskId, { page, limit: 10 }, cfg), [taskId, page]);
+  const { data, meta, loading, error, refetch } = useFetch((cfg) => listComments(taskId, { page, limit: 10 }, cfg), [taskId, page, liveKey]); // liveKey bumps when a teammate comments
   const [editingId, setEditingId] = useState(null);
   const [draft, setDraft] = useState('');
 

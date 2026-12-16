@@ -8,6 +8,7 @@ import { can } from '../../utils/permissions';
 import Avatar from '../common/Avatar';
 import Icon from '../common/Icon';
 import RoleBadge from '../teams/RoleBadge';
+import NotificationBell from '../live/NotificationBell';
 
 const itemClass = ({ isActive }) =>
   `flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-[13px] font-medium transition-colors ${
@@ -56,6 +57,8 @@ export default function Sidebar({ onNavigate }) {
           <img src="/favicon.svg" alt="" className="h-7 w-7" />
           Syncora
         </Link>
+        {/* phones and tablets have the bell in the top bar */}
+        <NotificationBell className="ml-auto hidden lg:block" />
       </div>
 
       <div className="px-3">

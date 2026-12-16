@@ -10,10 +10,11 @@ import Icon from '../common/Icon';
 import ConfirmDialog from '../common/ConfirmDialog';
 import EditBoardModal from './EditBoardModal';
 import BoardStats from './BoardStats';
+import LiveIndicator from '../live/LiveIndicator';
 
 const iconBtn = 'inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[13px] font-medium text-slate-600 hover:bg-sunken hover:text-ink';
 
-export default function BoardHeader({ board, stats, statsLoading, onBoardChange, onNewTask }) {
+export default function BoardHeader({ board, stats, statsLoading, viewers = [], onBoardChange, onNewTask }) {
   const { team, can, refetchTeam } = useTeam();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
@@ -90,12 +91,29 @@ export default function BoardHeader({ board, stats, statsLoading, onBoardChange,
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <BoardStats stats={stats} loading={statsLoading} />
-        <div className="hidden items-center gap-2 text-[13px] text-slate-500 lg:flex">
-          Team
-          <div className="flex -space-x-2">
-            {team.members.slice(0, 6).map((m) => (
-              <Avatar key={m.user._id} user={m.user} size="sm" />
-            ))}
+        <div className="flex items-center gap-4 text-[13px] text-slate-500">
+          <LiveIndicator />
+          {/* "Viewing now": everyone with this board open (heartbeats, see usePresence) */}
+          <div className="flex items-center gap-2" aria-label={`Viewing now: ${viewers.map((v) => v.name).join(', ')}`}>
+            <span className="hidden sm:inline">Viewing now</span>
+            <Icon name="eye" className="h-4 w-4 sm:hidden" />
+            <div className="flex -space-x-2">
+              {viewers.slice(0, 5).map((v) => (
+                <span key={v._id} className="relative">
+                  <Avatar user={v} size="sm" />
+                  <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-white" />
+                </span>
+              ))}
+            </div>
+            {viewers.length > 5 && <span className="text-xs">+{viewers.length - 5}</span>}
+          </div>
+          <div className="hidden items-center gap-2 lg:flex">
+            Team
+            <div className="flex -space-x-2">
+              {team.members.slice(0, 6).map((m) => (
+                <Avatar key={m.user._id} user={m.user} size="sm" />
+              ))}
+            </div>
           </div>
         </div>
       </div>

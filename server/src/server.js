@@ -4,6 +4,8 @@ const connectDB = require('./config/db');
 const redis = require('./config/redis');
 const logger = require('./utils/logger');
 const app = require('./app');
+const ws = require('./realtime/ws');
+const { lookup } = require('./realtime/accounts');
 
 async function start() {
   try {
@@ -14,6 +16,7 @@ async function start() {
   }
 
   const server = app.listen(env.port, () => logger.info(`Syncora API listening on :${env.port} (${env.nodeEnv})`));
+  ws.attach(server, lookup); // WebSocket live feed on the same port (/api/realtime/ws)
   server.on('error', (err) => {
     if (err.code === 'EADDRINUSE') {
       // macOS: AirPlay Receiver uses port 5000. Turn it off in System Settings, or set PORT=5050 in .env
@@ -29,6 +32,7 @@ async function start() {
   // Graceful shutdown: finish in-flight requests, then close DB and Redis
   const shutdown = (signal) => {
     logger.info(`${signal} received, closing`);
+    ws.closeAll(); // open WebSockets would otherwise hold server.close() open
     server.close(async () => {
       await mongoose.connection.close();
       if (redis) await redis.quit().catch(() => {});

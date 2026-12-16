@@ -16,6 +16,26 @@ const attachmentSchema = new Schema({
   uploadedAt: { type: Date, default: Date.now },
 });
 
+// Embedded: GitHub evidence for a task (a pull request or a commit that names its key)
+const githubLinkSchema = new Schema(
+  {
+    type: { type: String, enum: ['pr', 'commit'], required: true },
+    number: { type: Number }, // PR number
+    sha: { type: String }, // commit sha
+    headSha: { type: String }, // PR head commit: its CI checks decide verification
+    url: { type: String, default: '' },
+    title: { type: String, default: '', maxlength: 200 },
+    author: { type: String, default: '', lowercase: true }, // GitHub login
+    state: { type: String, default: '' }, // open | closed (PR)
+    merged: { type: Boolean, default: false },
+    mergedAt: { type: Date, default: null },
+    closes: { type: Boolean, default: false }, // "closes SYN-12" (vs. a plain mention)
+    branch: { type: String, default: '' },
+    at: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
 const taskSchema = new Schema(
   {
     board: { type: Schema.Types.ObjectId, ref: 'Board', required: true },
@@ -32,6 +52,19 @@ const taskSchema = new Schema(
     attachments: { type: [attachmentSchema], validate: [(a) => a.length <= 20, 'At most 20 attachments'] },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     completedAt: { type: Date, default: null },
+    key: { type: String, default: undefined }, // "SYN-12": team key + number, set on create
+    number: { type: Number, default: undefined },
+    startedAt: { type: Date, default: null }, // first time it reached In progress (contribution stats)
+    github: {
+      links: { type: [githubLinkSchema], validate: [(a) => a.length <= 30, 'At most 30 GitHub links'], default: [] },
+      verification: {
+        state: { type: String, enum: ['pending', 'verified', 'failed'], default: null },
+        reason: { type: String, default: '' },
+        checkedAt: { type: Date, default: null },
+        pr: { type: Number, default: null }, // the PR that proved it
+        sha: { type: String, default: '' }, // the commit whose checks were read
+      },
+    },
   },
   { timestamps: true, toJSON: { virtuals: true }, toObject: { virtuals: true } }
 );
@@ -42,6 +75,10 @@ taskSchema.index({ board: 1, status: 1, position: 1 });
 taskSchema.index({ assignee: 1, status: 1, dueDate: 1 });
 // team dashboard: due in the next 7 days, overdue
 taskSchema.index({ team: 1, dueDate: 1 });
+// webhook lookup: "closes SYN-12" -> one task; partial so old tasks without a key are skipped
+taskSchema.index({ team: 1, key: 1 }, { unique: true, partialFilterExpression: { key: { $type: 'string' } } });
+// check_run webhook: find tasks whose PR head commit just finished CI
+taskSchema.index({ team: 1, 'github.links.headSha': 1 });
 // default list sort
 taskSchema.index({ board: 1, createdAt: -1 });
 // text index for ?q= search; title matches weigh 5x more than description matches
@@ -60,6 +97,7 @@ taskSchema.pre('validate', function syncPriorityRank() {
 // Mongoose middleware: keep completedAt in sync with status
 taskSchema.pre('save', function syncCompletedAt() {
   if (this.isModified('status')) this.completedAt = this.status === 'done' ? new Date() : null;
+  if (this.isModified('status') && this.status === 'in_progress' && !this.startedAt) this.startedAt = new Date();
 });
 
 // Cascade (document middleware): deleting a task deletes its comments

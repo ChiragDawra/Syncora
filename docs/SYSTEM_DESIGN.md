@@ -185,7 +185,7 @@ If Redis is down, the cache helper logs a warning and falls through to MongoDB, 
 3. Run several stateless API containers behind a load balancer (JWT makes that work without sticky sessions).
 4. Move files to object storage (Cloudinary or S3).
 5. Cursor pagination for very long task lists.
-6. Socket.io with the Redis adapter for live board updates.
+6. Live board updates: done with Server-Sent Events and Redis pub/sub (§14).
 7. Split into services only if needed: an auth service, a task service and a notification service behind an **API gateway** that verifies JWTs and routes by path, with **service discovery** (Docker Compose DNS locally, Kubernetes services in the cloud). This is the CHO unit 8 microservices topic; Syncora stays a modular monolith because one small team owns it.
 
 ## 13. Key design decisions (ADR summary)
@@ -198,3 +198,14 @@ If Redis is down, the cache helper logs a warning and falls through to MongoDB, 
 | 4 | JWT in `Authorization` header, stored in localStorage | httpOnly cookie | Simpler with a separate API domain; XSS risk mitigated by React escaping and no `dangerouslySetInnerHTML` |
 | 5 | Offset pagination | Cursor | Simple page numbers in the UI; data sizes are small |
 | 6 | Modular monolith | Microservices | One team, one deploy; services listed as future scope |
+| 7 | Server-Sent Events for live updates | Socket.IO, polling | One-way server→browser is all the board needs; plain HTTP, no new dependency, works on the proxy and Vercel |
+| 8 | Events carry ids, pages re-read via REST | Push full documents | Permission checks and populate stay in the REST routes; no second access-control path |
+
+## 14. Live updates, notifications and presence
+
+- **Bus** (`src/realtime/bus.js`): `publish(event)` emits on an in-process EventEmitter and, with `REDIS_URL`, publishes to the `syncora:events` channel. A duplicate Redis connection subscribes; messages from the same instance are skipped.
+- **Stream** (`src/realtime/stream.js`): each SSE connection keeps the user's team ids. `canDeliver` sends team events to members and per-user events (notifications) to that user only. `member.added` / `member.removed` / `team.deleted` update the set on the open connection. Heartbeat comment every 25 s; `STREAM_MAX_SECONDS` ends the response on serverless hosts.
+- **Auth**: `POST /realtime/ticket` issues a 60 s JWT with `typ: "stream"`; `protect` rejects any typed token, so tickets can't be used for REST.
+- **Producers**: `activity.log()` publishes every logged action; `activity.broadcast()` sends live-only events (reorder, comment edits, presence). `notification.service` writes notifications and publishes them to the recipient.
+- **Client**: one `EventSource` per tab in `RealtimeContext`, exponential backoff with a fresh ticket, and a `resync` event after reconnecting. Pages subscribe with `useLiveEvents` / `useLiveRefetch` and debounce bursts into one reload.
+- **Observability**: `utils/metrics.js` counts requests by status class and keeps the last 500 latencies; `GET /api/status` reports them with DB ping, cache and stream stats. The stream itself is excluded from latency.

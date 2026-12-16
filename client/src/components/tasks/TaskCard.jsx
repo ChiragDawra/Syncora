@@ -2,6 +2,7 @@ import { Link, useLocation } from 'react-router-dom';
 import Avatar from '../common/Avatar';
 import Icon from '../common/Icon';
 import PriorityBadge from './PriorityBadge';
+import VerificationBadge from '../github/VerificationBadge';
 import DueDateBadge from './DueDateBadge';
 import { STATUSES, STATUS_LABELS } from '../../utils/constants';
 
@@ -24,6 +25,8 @@ export default function TaskCard({ task, boardId, onMove, dragging = false }) {
       </Link>
 
       <div className="mt-2 flex flex-wrap items-center gap-1">
+        {task.key && <span className="font-mono text-[11px] font-medium text-slate-400">{task.key}</span>}
+        <VerificationBadge verification={task.github?.verification} compact />
         {task.labels?.map((l) => (
           <span key={l} className={`micro-caps rounded px-1.5 py-[3px] ${done ? 'bg-slate-50 text-slate-400' : 'bg-slate-100 text-slate-600'}`}>
             {l}
@@ -44,6 +47,11 @@ export default function TaskCard({ task, boardId, onMove, dragging = false }) {
           {task.commentCount > 0 && (
             <span className="inline-flex items-center gap-1" title="Comments">
               <Icon name="message" className="h-3.5 w-3.5" /> {task.commentCount}
+            </span>
+          )}
+          {task.github?.links?.length > 0 && (
+            <span className="inline-flex items-center gap-1" title="Pull requests and commits on GitHub">
+              <Icon name="gitMerge" className="h-3.5 w-3.5" /> {task.github.links.length}
             </span>
           )}
           {task.attachmentCount > 0 && (

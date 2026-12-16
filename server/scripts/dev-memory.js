@@ -16,6 +16,8 @@ async function main() {
   });
   process.env.MONGODB_URI = replSet.getUri('syncora');
   process.env.JWT_SECRET = process.env.JWT_SECRET || 'local-dev-only-secret-change-me-0123456789abcdef';
+  process.env.DEMO_MODE = process.env.DEMO_MODE || 'true'; // one-click demo logins + reset button (local only)
+  process.env.GITHUB_MOCK = process.env.GITHUB_MOCK || 'true'; // fake GitHub API for npm run demo:github (local only)
   console.log(`MongoDB (memory server) at ${process.env.MONGODB_URI}`);
 
   const mongoose = require('mongoose');

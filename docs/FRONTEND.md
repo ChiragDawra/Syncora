@@ -221,3 +221,13 @@ VITE_API_URL=/api
 ```
 
 Never put secrets in `VITE_` variables; they end up in the browser bundle.
+
+## Insight dashboard (branch `feat/ui-insights`)
+
+The team dashboard opens with what needs attention instead of raw counts. The patterns are borrowed from analytics UI kits (shadcn/ui dashboard blocks, Tremor's KPI card, tracker, progress circle and delta badge) but built with Tailwind and inline SVG only, so no new packages.
+
+- **What stands out** (`components/insights/InsightStrip.jsx`): up to four plain-language observations from the dashboard aggregation, most urgent first: overdue work and who holds it, tasks due within 48 hours, unowned tasks, one person holding 45% or more of open work, and this week's pace against last week. The rules live in `utils/insights.js`, a pure function.
+- **KPI row**: a completion ring (`ProgressRing.jsx`, SVG stroke-dasharray), "Done this week" with a 14-day sparkline (`Sparkline.jsx`) and a change badge (`DeltaBadge.jsx`), Open with what's due this week, Overdue as a share of open work.
+- **Momentum**: a 14-day streak tracker (`Tracker.jsx`, darker = more finished) above the existing per-day bar chart.
+
+All numbers come from the existing `GET /teams/:teamId/dashboard` response, so the API is unchanged.

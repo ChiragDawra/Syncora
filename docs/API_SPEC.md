@@ -38,7 +38,7 @@ Error:
 
 ## 3. Error codes
 
-`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+`VALIDATION_ERROR`, `INVALID_ID`, `NO_TOKEN`, `INVALID_TOKEN`, `TOKEN_EXPIRED`, `INVALID_CREDENTIALS`, `FORBIDDEN`, `NOT_FOUND`, `DUPLICATE`, `ALREADY_MEMBER`, `ALREADY_INVITED` (409), `OWNER_CANNOT_LEAVE`, `FILE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` (JSON body over 1 MB), `UNSUPPORTED_FILE_TYPE`, `RATE_LIMITED`, `INTERNAL_ERROR`, and for GitHub `VERIFICATION_REQUIRED` (409), `INVALID_SIGNATURE` (401), `GITHUB_NOT_CONNECTED`, `UNSUPPORTED_MEDIA_TYPE` (415), `GITHUB_UNREACHABLE` / `GITHUB_NOT_FOUND` / `GITHUB_ERROR` (502), and for GitHub sign-in `OAUTH_STATE_INVALID`, `GITHUB_OAUTH_FAILED`, `GITHUB_CANCELLED`, `GITHUB_ALREADY_LINKED` (409), `GITHUB_LINKED` (400, username comes from the linked account) and `PASSWORD_NOT_SET` (400). The sign-in codes reach the app as `?github_error=CODE` on `/login` or `/profile`, because those two routes are browser redirects.
 
 ## 4. Endpoint summary
 
@@ -50,7 +50,7 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 2 | POST | `/auth/register` | any | Create account, return token |
 | 3 | POST | `/auth/login` | any | Return token |
 | 4 | GET | `/auth/me` | auth | Current user |
-| 5 | PATCH | `/auth/me` | auth | Update name |
+| 5 | PATCH | `/auth/me` | auth | Update name and GitHub username |
 | 6 | POST | `/auth/me/avatar` | auth | Upload avatar image (Multer, single) |
 | 7 | PATCH | `/auth/me/password` | auth | Change password (needs current password) |
 | 8 | POST | `/teams` | auth | Create team (caller = owner) |
@@ -58,7 +58,7 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 10 | GET | `/teams/:teamId` | M | Team with populated members |
 | 11 | PATCH | `/teams/:teamId` | A | Edit name, description |
 | 12 | DELETE | `/teams/:teamId` | O | Delete team (cascade) |
-| 13 | POST | `/teams/:teamId/members` | A | Add member by email |
+| 13 | POST | `/teams/:teamId/members` | A | Add member by email, or by GitHub username (adds now, or leaves a pending invite) |
 | 14 | PATCH | `/teams/:teamId/members/:userId` | O | Change role (admin ↔ member) |
 | 15 | DELETE | `/teams/:teamId/members/:userId` | A or self | Remove member or leave |
 | 16 | GET | `/teams/:teamId/dashboard` | M | Workload, due soon, completed per day (aggregation, cached) |
@@ -85,7 +85,36 @@ Roles: **any** = no login, **auth** = logged in, **M** = team member (any role),
 | 37 | GET | `/admin/users` | platform admin | All users (paginated, search) |
 | 38 | GET | `/admin/stats` | platform admin | Counts of users, teams, tasks |
 
-Routes 37 and 38 are optional (P2).
+| 39 | POST | `/realtime/ticket` | auth | 60-second stream ticket for the live connection |
+| 40 | GET | `/realtime/stream?ticket=` | ticket | Server-Sent Events stream of the caller's team events |
+| 41 | GET | `/notifications?unread=&page=&limit=` | auth | My notifications, newest first, `meta.unreadCount` |
+| 42 | POST | `/notifications/read-all` | auth | Mark all mine read, returns `{ updated }` |
+| 43 | PATCH | `/notifications/:notificationId/read` | auth (own) | Mark one read |
+| 44 | GET | `/boards/:boardId/presence` | M | Who has the board open now |
+| 45 | POST | `/boards/:boardId/presence` | M | Heartbeat (every 20 s), returns viewers |
+| 46 | DELETE | `/boards/:boardId/presence` | M | Leave the board |
+| 47 | GET | `/status` | any | Status page data: db, cache, realtime, request metrics |
+| 48 | GET | `/docs`, `/docs/openapi.json` | any | Swagger UI and the OpenAPI 3 document |
+| 49 | GET | `/demo` | any | Demo mode on or off; demo accounts when on |
+| 50 | POST | `/demo/reset` | platform admin, demo mode | Wipe and re-seed the database |
+
+| 51 | GET | `/realtime/ws?ticket=` | ticket | WebSocket upgrade: the same team events as the SSE stream, both ways (ping/pong) |
+| 52 | GET | `/teams/:teamId/github` | M | GitHub settings: repo, key, webhook URL, events (never the secret) |
+| 53 | PUT | `/teams/:teamId/github` | A | Connect or update the repo; returns the webhook secret once |
+| 54 | DELETE | `/teams/:teamId/github` | A | Disconnect GitHub |
+| 55 | GET | `/teams/:teamId/github/contributors` | M | Per-member tasks done, verified, PRs merged, commits, hours to merge |
+| 56 | POST | `/tasks/:taskId/github/verify` | M | Ask GitHub now whether the task's PR or commit is merged with passing checks |
+| 57 | POST | `/github/webhook/:teamId` | GitHub signature | Webhook receiver (`pull_request`, `push`, `check_run`, `check_suite`, `ping`) |
+| 58 | GET | `/mock-github/...` | any, mock mode only | Pretend GitHub REST API for demos and tests (not mounted in production) |
+| 59 | GET | `/auth/github/config` | any | `{ enabled, mock }`: show "Continue with GitHub"? |
+| 60 | GET | `/auth/github` | any | Start Sign in with GitHub (302); `?link=<ticket>` connects GitHub to the logged-in account |
+| 61 | GET | `/auth/github/callback` | any (state + cookie) | GitHub's redirect back; logs in or links, then 302 to the app |
+| 62 | POST | `/auth/github/link` | auth | 2-minute ticket URL for Connect GitHub |
+| 63 | DELETE | `/auth/github/link` | auth | Unlink GitHub (needs a password) |
+| 64 | GET | `/auth/github/repos` | auth | My GitHub repositories, for the repo picker |
+| 65 | DELETE | `/teams/:teamId/invites/:login` | A | Cancel a pending GitHub invite |
+
+Routes 37 and 38 are optional (P2). Routes 39 to 50 are the live product features and 51 to 58 the GitHub features (see DEMO.md).
 
 ## 5. Endpoint details
 
@@ -123,7 +152,8 @@ Request: `{ "email": "...", "password": "..." }`. 200 same shape as register. Er
 
 **GET `/teams/:teamId`** → 200 `{ team }` with `members[].user` populated (`name`, `email`, `avatarUrl`).
 
-**POST `/teams/:teamId/members`** → `{ "email": "friend@example.com", "role": "member" }` (role optional, `member` or `admin`; only the owner may add an admin) → 201 `{ team }`. Errors: 404 user not found, 409 `ALREADY_MEMBER`, 403.
+**POST `/teams/:teamId/members`** → `{ "email": "friend@example.com", "role": "member" }` (role optional, `member` or `admin`; only the owner may add an admin) → 201 `{ team, invited: null }`. Errors: 404 user not found, 409 `ALREADY_MEMBER`, 403.
+Or `{ "githubLogin": "@new-dev", "role": "member" }` (send one of `email` or `githubLogin`; a leading `@` is dropped). If someone has already **signed in with GitHub** as that username they are added at once (`invited: null`). Otherwise the team keeps a pending invite in `team.githubInvites` and answers `invited: { login, role }`; the person joins automatically the first time they sign in with that GitHub account (the callback adds `joined=<n>` to the redirect). A username someone only typed on their profile never matches. Errors: 400 not a GitHub username, 409 `ALREADY_INVITED` / `ALREADY_MEMBER`, 403 (only the owner invites an admin).
 
 **PATCH `/teams/:teamId/members/:userId`** → `{ "role": "admin" }` → 200. Can't change the owner's role (400).
 
@@ -212,16 +242,90 @@ curl -X POST http://localhost:5000/api/tasks/<taskId>/attachments \
 
 **DELETE `/comments/:commentId`** → 200.
 
+### 5.7 Live updates (Server-Sent Events)
+
+**POST `/realtime/ticket`** → 200 `{ ticket, expiresIn: 60 }`. The ticket is a JWT with `typ: "stream"`; it is refused as a login token.
+
+**GET `/realtime/stream?ticket=…`** → 200 `Content-Type: text/event-stream`, kept open. First message `{ type: "ready", mode }`, then one message per event, a `: ping` comment every 25 s. 401 `NO_TOKEN` / `INVALID_TOKEN` for a missing, expired or wrong-type ticket.
+
+```
+id: 6f1c…
+data: {"id":"6f1c…","type":"task.moved","team":"…","board":"…","task":"…","actor":{"_id":"…","name":"Chahat"},"meta":{"title":"Login page","from":"todo","to":"in_progress"},"at":"…"}
+```
+
+Event types: every activity action (`task.created`, `task.moved`, `comment.added`, `member.added`, ...) plus live-only `task.reordered`, `comment.updated`, `comment.deleted`, `presence.changed`, `team.deleted`, and per-user `notification` and `notifications.read`. Events carry ids and short text only; clients re-read details through REST.
+
+**GET `/realtime/ws?ticket=…`** (WebSocket, RFC 6455) → `101 Switching Protocols`, then text frames: first `{ type: "ready", transport: "websocket", mode }`, then the same events as the SSE stream. Send `{"type":"ping"}` to get `{ type: "pong" }`. Refused with plain 401 (bad ticket) or 400 (bad handshake) before the upgrade. Close codes: 1002 for an unmasked client frame, 1009 for a frame over 64 KB.
+
+### 5.7b GitHub
+
+Every task has a `key` (`SYN-12`: team key + a per-team counter) and `github: { links[], verification }`. A link is `{ type: "pr"|"commit", number, sha, url, title, author, state, merged, closes, branch, at }`. Verification is `{ state: "verified"|"failed"|"pending", reason, checkedAt, pr, sha }`.
+
+**PUT `/teams/:teamId/github`** body `{ repo: "owner/name", requireVerification?, rotateSecret? }` → 200 `{ github: { connected, repo, key, requireVerification, webhookUrl, events }, secret?, keyedTasks }`. `secret` appears only when the repo is new or `rotateSecret` is true. 403 for members, 400 for a repo that isn't `owner/name`.
+
+**POST `/github/webhook/:teamId`** (called by GitHub). Headers: `X-GitHub-Event`, `X-GitHub-Delivery`, `X-Hub-Signature-256: sha256=<HMAC-SHA256 of the raw body with the team secret>`, `Content-Type: application/json`. Responses: 200 `{ event, handled, linked[], closed[], ... }`, 200 `{ duplicate: true }` for a delivery id already seen, 200 `{ ignored }` for another repository or an event we don't use, 401 `INVALID_SIGNATURE`, 404 when the team has no GitHub connection, 415 without a JSON body.
+
+Rules: a PR title, body, branch or commit message containing `close(s|d)`, `fix(es|ed)` or `resolve(s|d)` + the task key closes it; any other mention only links it. Opening a PR moves a To do task to In progress. A merged closing PR (or a closing commit pushed to the default branch) triggers verification: Syncora reads the PR and its check runs from GitHub's REST API and moves the task to Done only if it is merged and every check passed. A later `check_run`/`check_suite` completion verifies again.
+
+**PATCH `/tasks/:taskId/move`** and **POST `/boards/:boardId/tasks`** with `status: "done"`: when the team has `requireVerification` on, 409 `VERIFICATION_REQUIRED` with the reason, unless GitHub already verified the task.
+
+**POST `/tasks/:taskId/github/verify`** → 200 `{ verification, status, task }`. 400 `GITHUB_NOT_CONNECTED` if the team has no repo, 502 if GitHub can't be reached.
+
+**GET `/teams/:teamId/github/contributors`** → `[ { user{_id,name,avatarUrl}|null, githubLogin, tasksDone, tasksVerified, prsMerged, commits, avgHoursToMerge } ]`, `meta.repo`.
+
+Config: `GITHUB_MOCK=true` (dev and tests) points the client at the in-app mock; otherwise `GITHUB_API_URL` (default `https://api.github.com`) with optional `GITHUB_TOKEN`.
+
+### 5.7c Sign in with GitHub (branch `feat/github-login`)
+
+On when `GITHUB_CLIENT_ID` is set, or in mock mode (`GITHUB_MOCK=true` and no client id).
+
+**GET `/auth/github`** → 302 to `https://github.com/login/oauth/authorize?client_id&redirect_uri&scope=read:user user:email&state`, with `Set-Cookie: syncora_gh_oauth=<nonce>; Path=/api/auth/github; HttpOnly; SameSite=Lax; Max-Age=600` (plus `Secure` in production). `state` is a signed JWT `{ typ: 'oauth_state', nonce, link? }` valid 10 minutes.
+
+**GET `/auth/github/callback?code&state`** → clears the cookie, then:
+- login: 302 to `<CLIENT_URL>/auth/github#token=<jwt>`; the app reads the fragment, clears it and calls `/auth/me`
+- link: 302 to `<CLIENT_URL>/profile?github=linked`
+- any problem: 302 to `/login` (or `/profile` when linking) with `?github_error=CODE`
+
+Matching: GitHub id → that account; else the primary verified email → that account (and it's linked); else a new account with no password (email `id+login@users.noreply.github.com` if GitHub shares none). The same username typed by hand on another account is cleared. The GitHub token is used once and never stored.
+
+Linking from Profile when that GitHub user already has its own GitHub-only account (no password, made by an earlier GitHub sign-in): that account is folded into the logged-in one (its teams, ownership, tasks, boards, comments, activity and notifications move over, it is turned off and its GitHub id is freed), so GitHub sign-in opens the password account from then on. If the other account has a password, the link is refused with `GITHUB_ALREADY_LINKED`.
+
+**POST `/auth/github/link`** → 200 `{ url: "/auth/github?link=<ticket>" }` (prefix with the API base). The ticket is a JWT `{ typ: 'github_link' }` valid 2 minutes; `protect` refuses it as a login token.
+
+**DELETE `/auth/github/link`** → 200 `{ user }`. 400 `PASSWORD_NOT_SET` for an account that only signs in with GitHub.
+
+**GET `/auth/github/repos`** → 200 `[{ fullName, description, private, pushedAt }]` from `GET /users/{githubLogin}/repos?sort=pushed`; `[]` when no username is set.
+
+### 5.8 Notifications
+
+**GET `/notifications?unread=true&page=1&limit=20`** → `[ { _id, type, title, excerpt, read, actor{name,avatarUrl}, board{name,color}, task, createdAt } ]` + `meta.unreadCount`. Types: `task.assigned`, `comment.mention`, `comment.added`, `task.completed`.
+
+**PATCH `/notifications/:notificationId/read`** → 200 `{ notification }`. 404 if it isn't yours, 400 for a bad id.
+
+### 5.9 Presence
+
+**POST `/boards/:boardId/presence`** → 200 `{ viewers: [ { _id, name, avatarUrl, lastSeen } ] }`. A viewer counts for 45 s after their last heartbeat.
+
+### 5.10 Status, docs, demo
+
+**GET `/status`** → `{ status: "operational"|"degraded", version, commit, environment, demoMode, uptimeSeconds, db{state,pingMs}, cache{enabled,state}, realtime{mode,connections,users}, requests{total,lastMinute,byClass,latencyMs{avg,p50,p95,sample}}, checkedAt }`.
+
+**GET `/demo`** → `{ enabled: false }`, or with `DEMO_MODE=true` `{ enabled: true, password, accounts[] }`. **POST `/demo/reset`** → 404 when demo mode is off, 403 for non-admins.
+
 ## 6. Rate limits
 
 | Route group | Limit |
 |---|---|
 | `/auth/login`, `/auth/register` | 10 failed requests per 15 minutes per IP (successful logins don't count; `AUTH_RATE_LIMIT_MAX`) |
+| `/realtime/*` | 300 per 15 minutes per IP, separate from the main limit so reconnects don't eat it |
+| `/github/webhook/*` | 600 per 15 minutes per IP, separate from the main limit (GitHub sends bursts) |
 | Everything else | 300 requests per 15 minutes per IP (optional) |
 
 ## 7. Versioning
 
 Start at `/api`. If a breaking change is needed later, add `/api/v2` and keep `/api` working. Mention this as API design practice in the viva.
+
+Interactive docs: `/api/docs` (Swagger UI) and `/api/docs/openapi.json`. TC-57 fails if a route is missing from the OpenAPI document.
 
 ## 8. Postman
 

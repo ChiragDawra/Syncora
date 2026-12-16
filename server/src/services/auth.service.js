@@ -25,8 +25,16 @@ async function login({ email, password }) {
   return { user, token: signToken(user._id) };
 }
 
-async function updateMe(user, { name }) {
-  user.name = name;
+async function updateMe(user, { name, githubLogin }) {
+  if (name !== undefined) user.name = name;
+  if (githubLogin !== undefined) {
+    const next = String(githubLogin).toLowerCase();
+    // a username proved by signing in with GitHub can't be retyped by hand
+    if (user.githubId && next !== user.githubLogin) {
+      throw new AppError('Your GitHub username comes from your linked account. Unlink GitHub to change it.', 400, 'GITHUB_LINKED');
+    }
+    user.githubLogin = next;
+  }
   await user.save();
   return user;
 }
@@ -41,6 +49,7 @@ async function setAvatar(user, relativeFileName) {
 
 async function changePassword(userId, { currentPassword, newPassword }) {
   const user = await User.findById(userId).select('+password');
+  if (!user.password) throw new AppError('This account signs in with GitHub and has no password', 400, 'PASSWORD_NOT_SET');
   const ok = await user.comparePassword(currentPassword);
   if (!ok) throw new AppError('Current password is incorrect', 401, 'INVALID_CREDENTIALS');
   user.password = newPassword;

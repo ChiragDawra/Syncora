@@ -26,6 +26,32 @@ module.exports = Object.freeze({
   logLevel: process.env.LOG_LEVEL || 'info',
   redisUrl: process.env.REDIS_URL || '',
   authRateLimitMax: Number(process.env.AUTH_RATE_LIMIT_MAX) || 10,
+  // Live updates: end each SSE stream after this many seconds (0 = never). Vercel cuts
+  // functions at 300 s, so it defaults to 280 there; the browser reconnects on its own.
+  streamMaxSeconds: Number(process.env.STREAM_MAX_SECONDS) || (process.env.VERCEL ? 280 : 0),
+  // Demo mode: one-click demo logins on the login page and a "reset demo data" button.
+  // Reset wipes the database, so never turn this on for real data.
+  demoMode: process.env.DEMO_MODE === 'true',
+  // GitHub integration (unit 8: webhooks). GITHUB_MOCK serves a fake GitHub API from this
+  // server at /api/mock-github, so the whole flow runs on a laptop with no public URL.
+  // It is never on in production.
+  githubMock: process.env.GITHUB_MOCK === 'true' && process.env.NODE_ENV !== 'production',
+  githubApiUrl: (
+    process.env.GITHUB_API_URL ||
+    (process.env.GITHUB_MOCK === 'true' && process.env.NODE_ENV !== 'production'
+      ? `http://127.0.0.1:${Number(process.env.PORT) || 5000}/api/mock-github`
+      : 'https://api.github.com')
+  ).replace(/\/$/, ''),
+  githubToken: process.env.GITHUB_TOKEN || '', // optional: higher rate limit and private repos
+  // Sign in with GitHub (OAuth App). In mock mode a pretend GitHub sign-in page is served by
+  // this server, so the login works on a laptop without creating an OAuth App.
+  githubClientId: process.env.GITHUB_CLIENT_ID || '',
+  githubClientSecret: process.env.GITHUB_CLIENT_SECRET || '',
+  githubOauthUrl: (process.env.GITHUB_OAUTH_URL || 'https://github.com').replace(/\/$/, ''),
+  // must match the OAuth App's "Authorization callback URL" exactly
+  githubCallbackUrl:
+    process.env.GITHUB_CALLBACK_URL || `${(process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '')}/api/auth/github/callback`,
+  gitSha: process.env.GIT_SHA || process.env.VERCEL_GIT_COMMIT_SHA || process.env.RENDER_GIT_COMMIT || '',
   isProd: process.env.NODE_ENV === 'production',
   isTest: process.env.NODE_ENV === 'test',
 });

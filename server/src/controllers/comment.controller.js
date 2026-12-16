@@ -8,7 +8,7 @@ exports.list = asyncHandler(async (req, res) => {
 });
 
 exports.create = asyncHandler(async (req, res) => {
-  created(res, { comment: await commentService.create(req.task, req.user, req.body.text) });
+  created(res, { comment: await commentService.create(req.task, req.membership.team, req.user, req.body.text) });
 });
 
 exports.update = asyncHandler(async (req, res) => {

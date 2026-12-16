@@ -23,6 +23,7 @@ Legend: ✅ built in the CE-2 scope, 🟡 built if time allows (P1), 🔵 ETE ad
 | Static methods | `User.findByEmail`, `Team.forUser` (+ instance methods `comparePassword`, `getRole`) | `models/User.js`, `Team.js` | ✅ |
 | Relationships | User ↔ Team (many-to-many via embedded members), Team → Board → Task → Comment | DATABASE.md §2 | ✅ |
 | Referencing vs embedding | Members and attachments embedded; boards, tasks, comments referenced | DATABASE.md §2 | ✅ |
+| Atomic updates, unique ids | `$inc` task counter for keys (`SYN-12`); E11000 on the delivery id gives webhook idempotency; TTL on deliveries | `services/task.service.js`, `models/GithubDelivery.js` | ✅ |
 | Error handling, custom errors | `AppError`; CastError, ValidationError, E11000 mapping | `utils/AppError.js`, `middleware/errorHandler.js` | ✅ |
 | Validation (again, API level) | express-validator before Mongoose | `validators/*.js` | ✅ |
 
@@ -57,6 +58,8 @@ Legend: ✅ built in the CE-2 scope, 🟡 built if time allows (P1), 🔵 ETE ad
 | Environment variables | `server/.env`, `client/.env` (`VITE_API_URL`), `config/env.js` validation | | ✅ |
 | Proxy setup | Vite `server.proxy` for `/api` and `/uploads` | `vite.config.js` | ✅ |
 | Authentication flow | Register/login → token → `/auth/me` restore | `AuthContext.jsx`, DATA_FLOW.md §2 to 3 | ✅ |
+| OAuth sign-in (beyond CHO) | Sign in with GitHub: authorization code flow, signed `state` + HttpOnly cookie against login CSRF, code swapped server to server, token in the URL fragment; mock GitHub for laptops | `services/githubAuth.service.js`, `GithubCallbackPage.jsx`, DEMO.md §1c | ✅ |
+| Invite by GitHub username | Pending invite embedded in the team, claimed at GitHub sign-in; only a GitHub-proven username matches; multikey index on `githubInvites.login` | `services/team.service.js` (addMember, claimGithubInvites), `InviteForm.jsx`, `MembersPanel.jsx` | ✅ |
 | JWT storage | `localStorage` + Axios header; cookie alternative explained | `api/client.js`, SYSTEM_DESIGN.md §13 | ✅ |
 | Auth context | `AuthProvider` | `context/AuthContext.jsx` | ✅ |
 | Protected routes | `ProtectedRoute`, `GuestRoute` | `components/auth/` | ✅ |
@@ -70,6 +73,10 @@ Legend: ✅ built in the CE-2 scope, 🟡 built if time allows (P1), 🔵 ETE ad
 | UX basics | Empty states, confirm dialogs, optimistic moves, responsive | FRONTEND.md §7 | ✅ |
 | Integration testing | Supertest API tests + manual end-to-end demo script | `server/tests/`, TESTING.md | ✅ |
 | Bug fixing, polishing | Bug log in TESTING.md §7 | | ✅ |
+| Real-time updates (beyond CHO) | Server-Sent Events + `EventSource`, reconnect with backoff, live board/drawer/dashboard | `realtime/`, `context/RealtimeContext.jsx`, DEMO.md | ✅ |
+| Third-party integration: webhooks (beyond CHO) | GitHub webhooks signed with HMAC-SHA256 (`crypto.timingSafeEqual` over the raw body), idempotent by delivery id; merged PRs close tasks only after the GitHub REST API shows passing checks | `github/`, `services/github.service.js`, DEMO.md §1b | ✅ |
+| Calling an external REST API from Node | `fetch` with a timeout to GitHub's pulls and check-runs endpoints; errors mapped to 502 | `github/client.js` | ✅ |
+| Notifications and @mentions | Bell with unread count, toasts, mark read | `notification.service.js`, `utils/mentions.js`, `NotificationBell.jsx` | ✅ |
 
 ## Unit 8: Advanced backend and DevOps (4%), ETE only
 
@@ -80,7 +87,11 @@ Legend: ✅ built in the CE-2 scope, 🟡 built if time allows (P1), 🔵 ETE ad
 | Caching, Redis, cache strategies | Cache-aside for stats and dashboard, TTL + invalidation | `utils/cache.js`, `config/redis.js` | 🔵 |
 | Docker basics, Dockerfile | Server and client Dockerfiles | `server/Dockerfile`, `client/Dockerfile` | 🔵 |
 | Docker Compose | api + client + mongo + redis | `docker-compose.yml` | 🔵 |
-| CI/CD basics, GitHub Actions | Lint, test, build on push and PR | `.github/workflows/ci.yml` | 🔵 |
+| CI/CD basics, GitHub Actions | Lint, test, build on push to main and `feat/**`, and on PRs | `.github/workflows/ci.yml` | 🔵 |
+| WebSockets (beyond CHO) | RFC 6455 handshake and framing on the HTTP `upgrade` event, no library; masked-frame check, ping/pong; dashboard live feed with SSE fallback | `realtime/ws.js`, `LiveFeed.jsx` | ✅ |
+| Pub/sub across instances | Redis pub/sub fans live events out to every API instance | `realtime/bus.js` | 🔵 |
+| Monitoring, health and metrics | Public status page: DB ping, cache, live connections, request rate, p50/p95 latency | `utils/metrics.js`, `status.controller.js`, `StatusPage.jsx` | 🔵 |
+| API documentation | OpenAPI 3 + Swagger UI at `/api/docs`, test keeps it complete | `docs/openapi.js`, `routes/docs.routes.js` | 🔵 |
 | Deploy workflow, cloud platforms | Render (API), Vercel (client), Atlas, Upstash | DEVOPS_DEPLOYMENT.md | 🔵 |
 | Environment configurations | `config/env.js`, per-environment `.env`, host env vars | | 🔵 |
 
@@ -89,7 +100,7 @@ Legend: ✅ built in the CE-2 scope, 🟡 built if time allows (P1), 🔵 ETE ad
 | Unit | Topics | Where Syncora uses them |
 |---|---|---|
 | 1. Web fundamentals | HTML, CSS, DOM, events, ES6, async JS, Fetch, Promises, async/await, NPM, package.json, Git/GitHub | The whole client; async/await everywhere; repo and branches |
-| 2. Node.js core | Modules (CommonJS), fs (deleting attachment files with `fs.promises`), path (upload paths), events (`process.on('SIGTERM')`, Mongoose connection events), streams (Winston file transports, file downloads), HTTP server (`app.listen`), npm scripts | `server.js`, `upload.js`, `attachment.service.js`, `logger.js` |
+| 2. Node.js core | events (`EventEmitter` bus for live updates), HTTP streaming (SSE response kept open, `res.write`), `crypto` (HMAC, SHA-1 for the WebSocket accept key), Buffers (WebSocket frames), the HTTP `upgrade` event, Modules (CommonJS), fs (deleting attachment files with `fs.promises`), path (upload paths), events (`process.on('SIGTERM')`, Mongoose connection events), streams (Winston file transports, file downloads), HTTP server (`app.listen`), npm scripts | `server.js`, `upload.js`, `attachment.service.js`, `logger.js` |
 | 3. Frontend basics and debugging | Tailwind, reusable UI, debugging Node (VS Code debugger, `--inspect`), ESLint, logging | `components/common/`, `.eslintrc.json`, `logger.js` |
 | 4. Express and REST | Middleware, routing, params, query, body parsing, REST design, CRUD, status codes, error middleware, custom middleware, validation, sanitization, JWT, password hashing, auth middleware, protected routes, role-based access, Multer, cloud storage intro, Postman | The entire `server/src/` + `postman/` |
 

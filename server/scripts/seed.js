@@ -1,11 +1,12 @@
-/* Demo data for Syncora. Drops the database first; refuses to run in production.
+/* Demo data for Syncora. Drops the database first; refuses to run in production
+ * (unless DEMO_MODE=true, which is meant for a throwaway demo database).
  * Logins (password Password123): owner@, admin@, member@, outsider@syncora.dev
  */
 const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const env = require('../src/config/env');
-const { User, Team, Board, Task, Comment, Activity } = require('../src/models');
+const { User, Team, Board, Task, Comment, Activity, Notification, Presence, GithubDelivery } = require('../src/models');
 const { uploadRoot } = require('../src/utils/files');
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -27,16 +28,17 @@ trailer<</Root 1 0 R>>
 `;
 
 async function seed({ log = console.log } = {}) {
-  if (env.isProd) throw new Error('Refusing to seed: NODE_ENV is production');
+  if (env.isProd && !env.demoMode) throw new Error('Refusing to seed: NODE_ENV is production (set DEMO_MODE=true for a demo database)');
 
   await mongoose.connection.dropDatabase();
-  await Promise.all([User, Team, Board, Task, Comment, Activity].map((m) => m.syncIndexes()));
+  await Promise.all([User, Team, Board, Task, Comment, Activity, Notification, Presence, GithubDelivery].map((m) => m.syncIndexes()));
 
   // users: create() runs the pre('save') hook that hashes the password
   const [owner, admin, member, outsider] = await Promise.all([
-    User.create({ name: 'Chirag Dawra', email: 'owner@syncora.dev', password: PASSWORD, role: 'admin' }),
-    User.create({ name: 'Bhumika', email: 'admin@syncora.dev', password: PASSWORD }),
-    User.create({ name: 'Chahat', email: 'member@syncora.dev', password: PASSWORD }),
+    // githubLogin links demo PRs and commits to people (npm run demo:github)
+    User.create({ name: 'Chirag Dawra', email: 'owner@syncora.dev', password: PASSWORD, role: 'admin', githubLogin: 'chiragdawra' }),
+    User.create({ name: 'Bhumika', email: 'admin@syncora.dev', password: PASSWORD, githubLogin: 'bhumika-demo' }),
+    User.create({ name: 'Chahat', email: 'member@syncora.dev', password: PASSWORD, githubLogin: 'chahat-demo' }),
     User.create({ name: 'Outsider Olu', email: 'outsider@syncora.dev', password: PASSWORD }),
   ]);
   const extra = await User.create({ name: 'Chirag Bansal', email: 'bansal@syncora.dev', password: PASSWORD });
@@ -86,10 +88,15 @@ async function seed({ log = console.log } = {}) {
   ];
 
   const positions = {};
+  let number = 0; // task keys SYN-1, SYN-2, ... in creation order
   const build = (board, [title, status, priority, who, due, labels]) => {
     const key = `${board._id}:${status}`;
     positions[key] = (positions[key] ?? -1) + 1;
+    number += 1;
     return {
+      key: `${core.key}-${number}`,
+      number,
+      startedAt: status === 'todo' ? null : daysFromNow(-7),
       board: board._id,
       team: core._id,
       title,
@@ -107,7 +114,9 @@ async function seed({ log = console.log } = {}) {
   const created = [];
   for (const row of sprintTasks) created.push(await Task.create(build(sprint, row)));  
   for (const row of reportTasks) created.push(await Task.create(build(report, row)));  
-  await Task.create({ board: (await Board.findOne({ team: other._id }))._id, team: other._id, title: 'Secret outsider task', createdBy: outsider._id });
+  await Task.create({ board: (await Board.findOne({ team: other._id }))._id, team: other._id, title: 'Secret outsider task', createdBy: outsider._id, key: `${other.key}-1`, number: 1 });
+  await Team.updateOne({ _id: core._id }, { $set: { taskCounter: number } });
+  await Team.updateOne({ _id: other._id }, { $set: { taskCounter: 1 } });
 
   // backdate completedAt so the "completed per day" chart has a history
   const done = created.filter((t) => t.status === 'done');
@@ -145,8 +154,17 @@ async function seed({ log = console.log } = {}) {
     { team: core._id, board: sprint._id, task: erTask._id, actor: member._id, action: 'attachment.added', meta: { title: erTask.title, files: ['er-diagram-draft.pdf'] }, createdAt: ago(4) },
   ]);
 
-  log(`Seeded: 5 users, 2 teams, 3 boards, ${created.length + 1} tasks, ${comments.length} comments.`);
+  // a few notifications so the bell is not empty in the demo
+  const ownerTask = created.find((t) => t.assignee && t.assignee.equals(owner._id)) || created[0];
+  await Notification.insertMany([
+    { user: owner._id, team: core._id, board: erTask.board, task: erTask._id, actor: member._id, type: 'comment.mention', title: erTask.title, excerpt: '@Chirag Dawra the ER diagram is attached', createdAt: ago(3) },
+    { user: owner._id, team: core._id, board: ownerTask.board, task: ownerTask._id, actor: admin._id, type: 'task.assigned', title: ownerTask.title, createdAt: ago(26) },
+    { user: owner._id, team: core._id, board: byTitle('Draw ER diagram').board, task: byTitle('Draw ER diagram')._id, actor: admin._id, type: 'comment.added', title: 'Draw ER diagram', excerpt: 'Exported the PNG', read: true, createdAt: ago(50) },
+  ]);
+
+  log(`Seeded: 5 users, 2 teams, 3 boards, ${created.length + 1} tasks, ${comments.length} comments, 3 notifications.`);
   log(`Log in with owner@syncora.dev / ${PASSWORD} (also admin@, member@, outsider@)`);
+  return { users: 5, teams: 2, boards: 3, tasks: created.length + 1, comments: comments.length, notifications: 3 };
 }
 
 module.exports = seed;
