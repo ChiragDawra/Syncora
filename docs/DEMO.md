@@ -94,6 +94,7 @@ Real GitHub sign-in (not needed for the evaluation):
 1. On GitHub: **Settings → Developer settings → OAuth Apps → New OAuth App**.
 2. Homepage URL `http://localhost:5173`. Authorization callback URL `http://localhost:5173/api/auth/github/callback` (deployed: `https://<your-site>/api/auth/github/callback`).
 3. Copy the **Client ID**, press **Generate a new client secret**, and put both in `server/.env` as `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET`. Restart the server. A real client id always wins over the mock.
+4. Your real GitHub email isn't `owner@syncora.dev`, so link once: log in as `owner@syncora.dev`, open **Profile → Connect GitHub** and authorize. From then on **Continue with GitHub** opens the owner account. If you already signed in with GitHub before linking, that separate GitHub-only account is merged into the owner account at this step.
 
 ## 2. How it works (one slide)
 

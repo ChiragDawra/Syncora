@@ -288,6 +288,8 @@ On when `GITHUB_CLIENT_ID` is set, or in mock mode (`GITHUB_MOCK=true` and no cl
 
 Matching: GitHub id → that account; else the primary verified email → that account (and it's linked); else a new account with no password (email `id+login@users.noreply.github.com` if GitHub shares none). The same username typed by hand on another account is cleared. The GitHub token is used once and never stored.
 
+Linking from Profile when that GitHub user already has its own GitHub-only account (no password, made by an earlier GitHub sign-in): that account is folded into the logged-in one (its teams, ownership, tasks, boards, comments, activity and notifications move over, it is turned off and its GitHub id is freed), so GitHub sign-in opens the password account from then on. If the other account has a password, the link is refused with `GITHUB_ALREADY_LINKED`.
+
 **POST `/auth/github/link`** → 200 `{ url: "/auth/github?link=<ticket>" }` (prefix with the API base). The ticket is a JWT `{ typ: 'github_link' }` valid 2 minutes; `protect` refuses it as a login token.
 
 **DELETE `/auth/github/link`** → 200 `{ user }`. 400 `PASSWORD_NOT_SET` for an account that only signs in with GitHub.

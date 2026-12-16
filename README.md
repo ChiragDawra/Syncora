@@ -54,7 +54,7 @@ Password `Password123` for all: `owner@syncora.dev` (team owner and platform adm
 |---|---|---|
 | server | `npm run dev` | API with nodemon |
 | server | `npm run dev:memory` | API with a zero-setup local MongoDB |
-| server | `npm test` | Jest + Supertest against in-memory MongoDB (121 tests) |
+| server | `npm test` | Jest + Supertest against in-memory MongoDB (122 tests) |
 | server | `npm run demo:teammate` | Scripted teammate edits the demo board (`--cleanup` deletes its task) |
 | server | `npm run demo:github` | Plays GitHub against the local API: signed webhooks and a mock GitHub API (`--step`, `--reset`, `--fast`) |
 | server | `npm run lint` | ESLint |

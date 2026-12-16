@@ -3,7 +3,7 @@
 const { api, auth, createUserAndToken, createTeamWithMembers, PASSWORD } = require('./helpers');
 const app = require('../src/app');
 const gh = require('../src/github/client');
-const { User, Activity } = require('../src/models');
+const { User, Activity, Team } = require('../src/models');
 
 let server;
 beforeAll((done) => {
@@ -265,5 +265,41 @@ describe('Collaborators join with GitHub', () => {
     expect(new URLSearchParams(dev.location.hash.slice(1)).get('joined')).toBeNull();
     const view = await api().get(`/api/teams/${team._id}`).set(auth(dev.token));
     expect(view.status).toBe(403);
+  });
+});
+
+describe('One account for password and GitHub sign-in', () => {
+  test('TC-90 linking from Profile folds a GitHub-only account into the password account, so GitHub sign-in opens the same account', async () => {
+    // GitHub sign-in first (no matching email): a separate GitHub-only account that makes a team
+    const ghOnly = await signIn('new-dev');
+    const ghId = (await api().get('/api/auth/me').set(auth(ghOnly.token))).body.data.user._id;
+    const ghTeam = (await api().post('/api/teams').set(auth(ghOnly.token)).send({ name: 'GH Team' })).body.data.team;
+
+    // the person's real account (email + password) has a team the GitHub-only account is in
+    const me = await createUserAndToken('me@t.dev', 'Me');
+    const myTeam = (await api().post('/api/teams').set(auth(me.token)).send({ name: 'My Team' })).body.data.team;
+    await api().post(`/api/teams/${myTeam._id}/members`).set(auth(me.token)).send({ email: 'new-dev@example.com' });
+
+    const ticket = await api().post('/api/auth/github/link').set(auth(me.token));
+    const link = new URLSearchParams(ticket.body.data.url.split('?')[1]).get('link');
+    const linked = await signIn('new-dev', { link });
+    expect(linked.location.searchParams.get('github')).toBe('linked');
+
+    expect((await User.findById(me.user._id)).githubId).toBe(1004);
+    const old = await User.findById(ghId);
+    expect(old.isActive).toBe(false);
+    expect(old.githubId).toBeUndefined();
+
+    const gh = await Team.findById(ghTeam._id);
+    expect(String(gh.owner)).toBe(me.user._id);
+    expect(gh.members.map((m) => [String(m.user), m.role])).toEqual([[me.user._id, 'owner']]);
+    const mine = await Team.findById(myTeam._id);
+    expect(mine.members.map((m) => String(m.user))).toEqual([me.user._id]);
+
+    // the old GitHub-only login stops working; GitHub sign-in now opens the password account
+    expect((await api().get('/api/auth/me').set(auth(ghOnly.token))).status).toBe(401);
+    const again = await signIn('new-dev');
+    expect((await api().get('/api/auth/me').set(auth(again.token))).body.data.user._id).toBe(me.user._id);
+    expect(await User.countDocuments({ githubId: 1004 })).toBe(1);
   });
 });

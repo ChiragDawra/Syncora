@@ -7,7 +7,8 @@
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const env = require('../config/env');
-const { User } = require('../models');
+const { User, Team, Task, Board, Comment, Activity, Notification, Presence } = require('../models');
+const cache = require('../utils/cache');
 const AppError = require('../utils/AppError');
 const gh = require('../github/client');
 const { signToken, signOauthState, verifyOauthState, verifyLinkTicket } = require('../utils/token');
@@ -101,6 +102,45 @@ const displayName = (p) => {
   return name.length >= 2 ? name : `${p.login} (GitHub)`.slice(0, 60);
 };
 
+
+// Move everything a GitHub-only account did onto the account it is being merged into, then turn
+// the GitHub-only account off and free its GitHub id (the unique index allows one owner per id).
+async function absorbAccount(from, into) {
+  const fromId = from._id;
+  const intoId = into._id;
+  const teams = await Team.find({ 'members.user': fromId });
+  for (const team of teams) {
+    const fromRole = team.members.find((m) => m.user.equals(fromId)).role;
+    const mine = team.members.find((m) => m.user.equals(intoId));
+    if (mine) {
+      const rank = { member: 0, admin: 1, owner: 2 };
+      if (rank[fromRole] > rank[mine.role]) mine.role = fromRole;
+      team.members = team.members.filter((m) => !m.user.equals(fromId));
+    } else {
+      team.members.find((m) => m.user.equals(fromId)).user = intoId;
+    }
+    if (team.owner.equals(fromId)) team.owner = intoId;
+    await team.save();
+    await cache.invalidateTeam(team._id);
+  }
+  await Team.updateMany({ owner: fromId }, { $set: { owner: intoId } });
+  await Task.updateMany({ assignee: fromId }, { $set: { assignee: intoId } });
+  await Task.updateMany({ createdBy: fromId }, { $set: { createdBy: intoId } });
+  await Task.updateMany(
+    { 'attachments.uploadedBy': fromId },
+    { $set: { 'attachments.$[a].uploadedBy': intoId } },
+    { arrayFilters: [{ 'a.uploadedBy': fromId }] }
+  );
+  await Board.updateMany({ createdBy: fromId }, { $set: { createdBy: intoId } });
+  await Comment.updateMany({ author: fromId }, { $set: { author: intoId } });
+  await Activity.updateMany({ actor: fromId }, { $set: { actor: intoId } });
+  await Notification.updateMany({ user: fromId }, { $set: { user: intoId } });
+  await Notification.updateMany({ actor: fromId }, { $set: { actor: intoId } });
+  await Presence.deleteMany({ user: fromId });
+  // turned off, so its old login token stops working (the auth middleware checks isActive)
+  await User.updateOne({ _id: fromId }, { $set: { isActive: false, githubLogin: '' }, $unset: { githubId: 1, githubLinkedAt: 1 } });
+}
+
 /** Step 3: code -> GitHub profile -> Syncora user. Returns { mode, user, token? } */
 // Teams that invited this GitHub username: join them now. A failure here never blocks sign-in.
 async function joinInvitedTeams(user) {
@@ -145,10 +185,20 @@ async function finish(req, { code, state }) {
   if (payload.link) {
     const user = await User.findById(payload.link);
     if (!user || !user.isActive) throw new AppError('Your Syncora account could not be found', 404, 'NOT_FOUND');
+    let merged = false;
     if (owner && !owner._id.equals(user._id)) {
-      throw new AppError(`@${profile.login} is already linked to another Syncora account`, 409, 'GITHUB_ALREADY_LINKED');
+      // An account that only ever signed in with this GitHub user (no password) was made by
+      // that GitHub sign-in. The person just proved they own both, so fold it into this one.
+      // An account with its own password belongs to someone who can log in separately: refuse.
+      const other = await User.findById(owner._id).select('+password');
+      if (other.password) {
+        throw new AppError(`@${profile.login} is already linked to another Syncora account`, 409, 'GITHUB_ALREADY_LINKED');
+      }
+      await absorbAccount(other, user);
+      merged = true;
     }
     await applyGithub(user, profile);
+    if (merged) logger.info('github-only account merged', { from: String(owner._id), into: String(user._id) });
     logger.info('github linked', { user: String(user._id), login: profile.login });
     return { mode: 'link', user, joined: await joinInvitedTeams(user) };
   }
